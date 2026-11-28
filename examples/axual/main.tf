@@ -6,12 +6,11 @@ data "axual_user" "my-user" {
   email = "<your_email>"
 }
 
-# The uid of the service account that the provider signs in with (see provider.tf).
-# It must be a member of the group that owns the resources below. Without that, it can
-# create them, but it cannot create the principal, topic config, grant and decision, and
-# it cannot change or delete anything. A tenant admin can add a service account to a group.
+# The service account that the provider signs in with (see provider.tf) must be a member of the
+# group that owns the resources below, or Platform Manager answers 403 for most of them.
 variable "service_account_uid" {
-  type = string
+  type        = string
+  description = "The uid of the service account (not its client ID): the last part of its page URL in Self-Service."
 }
 
 # Replace with the short name of your instance
@@ -60,7 +59,8 @@ resource "axual_application" "log_scraper" {
 
 # Principal for the log_scraper app in the ‘development’ environment
 # Use your own certificate: it must chain to a CA certificate of the instance.
-# The certificate in certs/ only works on an instance that trusts the Axual dummy CA.
+# The certificate in certs/ only works on an instance that trusts the Axual dummy CA, and it is valid
+# until 2027-04-08. Platform Manager refuses an expired certificate.
 resource "axual_application_principal" "log_scraper_in_dev_principal" {
   environment = axual_environment.development.id
   application = axual_application.log_scraper.id

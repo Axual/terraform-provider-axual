@@ -62,7 +62,7 @@ func (d *applicationDataSource) Schema(ctx context.Context, req datasource.Schem
 				Computed:            true,
 			},
 			"application_id": schema.StringAttribute{
-				MarkdownDescription: "The Application Id of the Application, usually a fully qualified class name. Must be unique. The application ID, used in logging and to determine the consumer group (if applicable). Read more: https://docs.axual.io/axual/2026.1/self-service/application-management.html#app-id",
+				MarkdownDescription: "The Application Id of the Application, usually a fully qualified class name. Must be unique when the tenant requires unique consumer groups. The application ID, used in logging and to determine the consumer group (if applicable). Read more: https://docs.axual.io/axual/2026.1/self-service/application-management.html#app-id",
 				Computed:            true,
 			},
 			"name": schema.StringAttribute{
@@ -94,7 +94,7 @@ func (d *applicationDataSource) Schema(ctx context.Context, req datasource.Schem
 			},
 			"type": schema.StringAttribute{
 				Computed:            true,
-				MarkdownDescription: "If application_type is Custom, type can be: Java, Pega, SAP, DotNet, Bridge. If application_type is Connector, type can be: SINK, SOURCE",
+				MarkdownDescription: "If application_type is Custom, type is one of Java, Kafka Streams, Pega, SAP, DotNet, Bridge, Python, KSML, Other. If application_type is Connector, type is SINK or SOURCE. Ksml and FLINK_SQL applications have no type.",
 			},
 			"application_class": schema.StringAttribute{
 				Computed:            true,

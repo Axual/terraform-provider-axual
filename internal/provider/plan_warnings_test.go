@@ -58,11 +58,12 @@ func TestCredentialPlanWarnsAboutRefusedChanges(t *testing.T) {
 		change func(*applicationCredentialResourceData)
 		want   []string
 	}{
-		"no change":         {func(*applicationCredentialResourceData) {}, nil},
-		"target":            {func(d *applicationCredentialResourceData) { d.Target = types.StringValue("SCHEMA_REGISTRY") }, []string{"target cannot be changed"}},
-		"environment":       {func(d *applicationCredentialResourceData) { d.EnvironmentId = types.StringValue("e2") }, []string{"environment cannot be changed"}},
-		"application":       {func(d *applicationCredentialResourceData) { d.ApplicationId = types.StringValue("a2") }, []string{"application cannot be changed"}},
-		"known after apply": {func(d *applicationCredentialResourceData) { d.EnvironmentId = types.StringUnknown() }, nil},
+		"no change":                {func(*applicationCredentialResourceData) {}, nil},
+		"target":                   {func(d *applicationCredentialResourceData) { d.Target = types.StringValue("SCHEMA_REGISTRY") }, []string{"target cannot be changed"}},
+		"environment":              {func(d *applicationCredentialResourceData) { d.EnvironmentId = types.StringValue("e2") }, []string{"environment cannot be changed"}},
+		"application":              {func(d *applicationCredentialResourceData) { d.ApplicationId = types.StringValue("a2") }, []string{"application cannot be changed"}},
+		"known after apply":        {func(d *applicationCredentialResourceData) { d.EnvironmentId = types.StringUnknown() }, []string{"environment is known only after apply"}},
+		"target known after apply": {func(d *applicationCredentialResourceData) { d.Target = types.StringUnknown() }, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			state, plan := testCredentialData(), testCredentialData()
@@ -115,6 +116,10 @@ func TestTopicConfigPlanChecks(t *testing.T) {
 		"topic and environment": {"16.0.5", func(d *topicConfigResourceData) {
 			d.Topic, d.Environment = types.StringValue("t2"), types.StringValue("e2")
 		}, []string{"topic cannot be changed", "environment cannot be changed"}, nil, 0},
+		"topic known after apply": {"16.0.5", func(d *topicConfigResourceData) { d.Topic = types.StringUnknown() },
+			[]string{"topic is known only after apply"}, nil, 0},
+		"environment known after apply": {"16.0.5", func(d *topicConfigResourceData) { d.Environment = types.StringUnknown() },
+			[]string{"environment is known only after apply"}, nil, 0},
 		"key schema version removed": {"16.0.5", func(d *topicConfigResourceData) { d.KeySchemaVersion = types.StringNull() },
 			nil, []string{"key_schema_version cannot be removed"}, 0},
 		"key schema version changed": {"16.0.5", func(d *topicConfigResourceData) { d.KeySchemaVersion = types.StringValue("k2") },

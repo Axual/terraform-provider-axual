@@ -163,6 +163,8 @@ func (r *userResource) Update(ctx context.Context, req resource.UpdateRequest, r
 	}
 	// Send the roles only when they change: setting roles needs TENANT_ADMIN, so a user without it can
 	// then still change the other fields of their own user.
+	// The comparison is with the state: with -refresh=false a role change made outside Terraform is not put
+	// back by this apply, like any other attribute that changed outside Terraform.
 	updateRoles := rolesChange(data.Roles, state.Roles)
 	var roles []Role
 	if updateRoles {

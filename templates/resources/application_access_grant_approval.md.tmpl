@@ -18,7 +18,7 @@
 
 ## Required Roles
 - STREAM_ADMIN or be part of the Team that owns the Topic
-- When the tenant allows only resource managers to change resources, a member must also be a resource manager of that team.
+- When the tenant setting "only resource managers may update and deploy" is on, you must also be a resource manager of that group (set in Self-Service; the provider cannot set it).
 
 {{ .SchemaMarkdown | trimspace }}
 
@@ -40,7 +40,7 @@ resource "axual_application_access_grant_approval" "dash_consume_logs_dev" {
 }
 ```
 
-For a full example which shows the capabilities of the latest TerraForm provider, check https://github.com/Axual/terraform-provider-axual/tree/master/examples/axual.
+For a full example which shows the capabilities of the latest Terraform provider, check https://github.com/Axual/terraform-provider-axual/tree/master/examples/axual.
 
 ## Import
 

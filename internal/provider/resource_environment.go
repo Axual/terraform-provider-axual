@@ -110,7 +110,7 @@ func (r *environmentResource) Schema(ctx context.Context, req resource.SchemaReq
 				},
 			},
 			"color": schema.StringAttribute{
-				MarkdownDescription: "The color that shows the environment in Self-Service: one of the colors the Self-Service UI offers. `#ff9ea0`, `#f25c5c`, `#ff0000`, `#d42020`, `#9e0a0a`, `#ffcf96`, `#f99535`, `#f27805`, `#be6110`, `#90eab0`, `#40cc7a`, `#1a9e52` and `#0b6e38` are offered from Self-Service UI 13.0.0; an older UI does not offer them, but Platform Manager stores them. `#532cd` is still accepted, because earlier versions of the provider listed it by mistake: use `#6532cd`.",
+				MarkdownDescription: "The color that shows the environment in Self-Service. One of: `#ff9ea0`, `#f25c5c`, `#ff0000`, `#d42020`, `#9e0a0a`, `#ffcf96`, `#f99535`, `#f27805`, `#be6110`, `#fee492`, `#fbd04e`, `#e9b105`, `#d19e02`, `#90eab0`, `#40cc7a`, `#1a9e52`, `#0b6e38`, `#6bdde0`, `#21ccd2`, `#19b9be`, `#069499`, `#80affe`, `#4686f0`, `#3347e1`, `#1a2dbc`, `#c2a7f9`, `#8b58f3`, `#6532cd`, `#3b0d98`. `#532cd` still works but gives a warning: use `#6532cd`.",
 				Required:            true,
 				Validators: []validator.String{
 					stringvalidator.OneOf(append(append([]string{}, environmentColors...), legacyEnvironmentColor)...),

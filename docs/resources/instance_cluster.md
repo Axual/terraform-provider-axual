@@ -16,7 +16,7 @@ The configuration of one Cluster in one Instance: its schema registry. The Clust
 - An endpoint keeps its identity in Platform Manager while its name stays the same: a changed `url`, `api` or `used_by` changes it in place. Renaming an endpoint removes it and adds a new one.
 - Removing `client_endpoints` from the configuration keeps the endpoints in Platform Manager, because the attribute is also computed. To remove them all, set `client_endpoints = {}`. While the configuration sets neither `client_endpoints` nor `listeners`, endpoints added outside Terraform, for example in the Self-Service UI, are kept too.
 - `api` (Platform Manager 17.0.0 or later) is the API Platform Manager itself uses at `url`. When it is not set, Platform Manager derives it from `type`: `CONFLUENT_V7` for `CONFLUENT`, and `APICURIO_V3` for `APICURIO`. Platform Manager refuses `api = "APICURIO_V2"`, because it no longer uses that API itself; `client_endpoints` still accept `APICURIO_V2`.
-- Platform Manager 17.0.0 changes a stored `APICURIO_V2` to `APICURIO_V3`. A configuration with `api = "APICURIO_V2"` then plans a change that fails with `400`: use `APICURIO_V3`, or leave `api` out.
+- Platform Manager 17.0.0 changes a stored `APICURIO_V2` to `APICURIO_V3`. A configuration with `api = "APICURIO_V2"` fails in the plan: use `APICURIO_V3`, or leave `api` out.
 
 ## Platform Manager version
 - Platform Manager 15.0.9 or later. `api` and `client_endpoints` need Platform Manager 17.0.0 or later; with an older one, the plan fails. Leave them out there: they stay empty, and the provider sends nothing new.
@@ -50,7 +50,7 @@ Required:
 
 Optional:
 
-- `api` (String) The API the registry at `url` speaks: `APICURIO_V2` or `APICURIO_V3` for `APICURIO`, `CONFLUENT_V7` for `CONFLUENT`. Needs Platform Manager 17.0.0 or later, which refuses `APICURIO_V2`; `client_endpoints` still accept it. When it is not set, Platform Manager derives it from `type`: `CONFLUENT_V7` or `APICURIO_V3`. The provider keeps it until `type` or `version` changes.
+- `api` (String) The API the registry at `url` speaks: `APICURIO_V3` for `APICURIO`, `CONFLUENT_V7` for `CONFLUENT`. Needs Platform Manager 17.0.0 or later. `APICURIO_V2` is valid only in `client_endpoints`. When it is not set, Platform Manager derives it from `type`: `CONFLUENT_V7` or `APICURIO_V3`. The provider keeps it until `type` or `version` changes.
 - `certificate` (String) PEM client certificate for `MTLS`. Requires `private_key`.
 - `client_endpoints` (Attributes Map) The registry endpoints applications use, by name. Needs Platform Manager 17.0.0 or later. When set, it replaces all endpoints of the Instance-Cluster, and an endpoint keeps its identity in Platform Manager while its name stays the same. Leaving it out keeps the endpoints Platform Manager has, and `{}` removes them all. When it is not set, the endpoints follow `listeners`. Conflicts with `listeners`, which Platform Manager ignores when the endpoints are sent. (see [below for nested schema](#nestedatt--schema_registry--client_endpoints))
 - `keycloak` (Attributes) `APICURIO` only, and not with `No-Auth`: the Keycloak behind the registry. Platform Manager creates the client of every schema registry credential of an application there, Basic-Auth and OAuth, so at least one Cluster of the Instance needs it. Leaving it out removes the stored Keycloak details and admin password. (see [below for nested schema](#nestedatt--schema_registry--keycloak))

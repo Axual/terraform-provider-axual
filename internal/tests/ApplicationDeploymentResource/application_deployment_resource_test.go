@@ -131,9 +131,8 @@ func TestApplicationDeploymentResource(t *testing.T) {
 
 // KSML deployments on a Platform Manager without KSML runtimes: no target_id.
 func TestApplicationDeploymentKSMLResource(t *testing.T) {
-	SkipWithKsmlRuntimes(t)
-
 	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { SkipWithKsmlRuntimes(t) },
 		ProtoV6ProviderFactories: GetProviderConfig(t).ProtoV6ProviderFactories,
 		ExternalProviders:        GetProviderConfig(t).ExternalProviders,
 

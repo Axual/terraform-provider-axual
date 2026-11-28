@@ -13,7 +13,7 @@
 - Deleting the `axual_application_deployment` resource automatically stops the application (if it is running) before removing it.
 - For more information about connector applications in Axual, refer to the documentation: [Managing Connector Applications](https://docs.axual.io/axual/2026.3/self-service/applications/connect/managing-connector-applications.html).
 - Currently, a data source for `axual_application_deployment` is not supported.
-- From Platform Manager 17.0.0, a **Ksml** deployment needs `target_id`: the id of a KSML runtime that the owner group of the application may deploy to. Without it, Platform Manager refuses the deployment with "A `targetId` referring to a KSML runtime must be provided". To find the id, use `GET /applications/{applicationId}/deployment-targets?environmentId={environmentId}`: it lists the KSML runtimes, and `eligible = false` with `GROUP_NOT_AUTHORIZED` when the owner group may not use one. A Tenant Admin must authorize the owner group on the runtime first, or Platform Manager refuses the deployment with "Group ... is not authorized to deploy to KSML runtime ...". Existing KSML deployments get the runtime of their instance on the upgrade. Changing `target_id` moves the application to another runtime.
+- From Platform Manager 17.0.0, a **Ksml** deployment needs `target_id`: a KSML runtime that the owner group of the application may use (a Tenant Admin allows groups on a runtime). Without it, Platform Manager answers "A `targetId` referring to a KSML runtime must be provided". `GET /applications/{id}/deployment-targets?environmentId={id}` lists the runtimes; `eligible = false` means the group may not use it. Existing KSML deployments get the runtime of their instance on the upgrade, and changing `target_id` moves the application to another runtime.
 - A deployment that was started blocks a new `short_name` of its application. See "Changing `short_name`" in [`axual_application`](application.md).
 
 ### Prerequisite: active Application Principal (Connector only, `autostart = true`)
@@ -73,8 +73,7 @@ Connector deployments at the same time. Terraform does 10 operations at a time b
 cannot upgrade, run with `-parallelism=1`.
 
 ## Required Roles
-- APPLICATION_ADMIN, or a member of the group that owns the application. When the tenant allows only
-  resource managers to update and deploy, you must be a resource manager of that group.
+- APPLICATION_ADMIN, or a member of the group that owns the application. When the tenant setting "only resource managers may update and deploy" is on, you must also be a resource manager of that group (set in Self-Service; the provider cannot set it).
 
 {{ .SchemaMarkdown | trimspace }}
 
@@ -104,7 +103,7 @@ resource "axual_application_deployment" "connector_axual_application_deployment"
 }
 ```
 
-For a full example which shows the capabilities of the latest TerraForm provider, check https://github.com/Axual/terraform-provider-axual/tree/master/examples/axual.
+For a full example which shows the capabilities of the latest Terraform provider, check https://github.com/Axual/terraform-provider-axual/tree/master/examples/axual.
 
 ## Import
 

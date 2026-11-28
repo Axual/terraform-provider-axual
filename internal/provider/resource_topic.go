@@ -451,9 +451,8 @@ func (r *topicResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanR
 	}
 	for _, name := range changed {
 		resp.Diagnostics.AddAttributeWarning(path.Root(name), fmt.Sprintf("%s cannot be changed while the topic has topic configs", name),
-			fmt.Sprintf("Platform Manager refuses a change of `%s` while the topic has topic configs, and it has %d. Unless this "+
-				"apply also removes them (Terraform deletes them first), the apply will fail. Removing a topic config deletes the "+
-				"Kafka topic and its messages in that environment. To replace the topic instead, delete it first: remove its "+
-				"block and the blocks of its topic configs and apply, then add them again.", name, len(found.Embedded.TopicConfigs)))
+			fmt.Sprintf("Platform Manager refuses a change of `%s` while the topic has topic configs (it has %d), so the apply "+
+				"fails unless it also removes them. Removing a topic config deletes the Kafka topic and its messages in that environment.",
+				name, len(found.Embedded.TopicConfigs)))
 	}
 }

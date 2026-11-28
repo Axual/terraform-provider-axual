@@ -148,6 +148,7 @@ func SkipWithoutVerverica(t *testing.T, config ProviderConfig) {
 }
 
 // SkipWithKsmlRuntimes skips a KSML deployment test without target_id on a Platform Manager that needs it.
+// It signs in, so call it from PreCheck, which only runs with TF_ACC set.
 func SkipWithKsmlRuntimes(t *testing.T) {
 	t.Helper()
 	if hasKsmlRuntimes(t) {

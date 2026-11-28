@@ -12,8 +12,7 @@
 
 ## Required Roles
 - Create: APPLICATION_AUTHOR or APPLICATION_ADMIN
-- Change or delete: APPLICATION_ADMIN, or a member of the group that owns the application. When the
-  tenant allows only resource managers to update and deploy, you must be a resource manager of that group.
+- Change or delete: APPLICATION_ADMIN, or a member of the group that owns the application. When the tenant setting "only resource managers may update and deploy" is on, you must also be a resource manager of that group (set in Self-Service; the provider cannot set it).
 
 ## Features
 Axual Terraform Provider supports the Custom, Connector, KSML and Flink SQL application types (`application_type` values `Custom`, `Connector`, `Ksml` and `FLINK_SQL`). Read more: https://docs.axual.io/axual/2026.1/self-service/application-management.html#application-types
@@ -35,7 +34,7 @@ resource "axual_application" "dev_dashboard" {
   depends_on = [axual_topic_config.logs_in_production, axual_topic.support]
 }
 ```
-For a full example which shows the capabilities of the latest TerraForm provider, check https://github.com/Axual/terraform-provider-axual/tree/master/examples/axual.
+For a full example which shows the capabilities of the latest Terraform provider, check https://github.com/Axual/terraform-provider-axual/tree/master/examples/axual.
 
 ## Changing `short_name`
 

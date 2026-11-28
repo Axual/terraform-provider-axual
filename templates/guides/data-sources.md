@@ -309,13 +309,12 @@ resource "axual_application_deployment" "example" {
   environment    = data.axual_environment.dev.id
   application    = axual_application.example.id
   target_id      = data.axual_connect_cluster.jsonlog.id
-  target_version = "4.1.1"
+  target_version = "YOUR_PLUGIN_VERSION" # a version the Kafka Connect cluster offers
   autostart      = false # required on a Kafka Connect cluster; start it with axual_application_deployment_state
   configs        = { /* ... */ }
 }
 ```
 
-A Connector on a Kafka Connect cluster needs `autostart = false`. See the
-[Connector Application guide](connector-application) for the full order.
+See the [Connector Application guide](connector-application.md) for the full order.
 
 **Available attributes:** `id`, `name`, `description`, `connect_url`, `auth_method`, `log_viewer_url`, `owner_group_id`, `owner_group_name`, `authorized_group_ids`

@@ -29,9 +29,10 @@ data "axual_group" "gitops_group" {
 ### Importing user and group
 
 ~> **Warning:** After an import, Terraform manages the user or group. The first `terraform apply` sets it to
-exactly what the configuration says. Roles, members or managers that the configuration leaves out can be removed.
-Destroying an imported `axual_user`, or removing its block, deletes the user in Platform Manager (and its Keycloak
-login, when Platform Manager manages the logins in Keycloak). Destroying an imported `axual_group` deletes the group.
+exactly what the configuration says. If you set `roles`, `members` or `managers`, the apply removes every value that is
+not in the list. Leaving `roles` out keeps the roles. Destroying an imported `axual_user` deletes the user, and destroying
+an imported `axual_group` deletes the group: see the [`axual_user` page](../resources/user.md) for how to stop managing
+a user without deleting it.
 
 - Import only when Terraform must manage the user or group. Before the import, copy the real values into the
   configuration. Look them up on the user page and the group page in Self-Service:

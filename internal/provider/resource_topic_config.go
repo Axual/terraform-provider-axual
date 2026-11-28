@@ -74,7 +74,7 @@ func (r *topicConfigResource) Schema(ctx context.Context, req resource.SchemaReq
 
 		Attributes: map[string]schema.Attribute{
 			"partitions": schema.Int64Attribute{
-				MarkdownDescription: "The number of partitions define how many consumer instances can be started in parallel on this topic. Between 1 and 120000. It cannot be changed: the plan warns and the apply fails, so remove the topic config and create it again. Read more: https://docs.axual.io/axual/2026.1/self-service/topic-management.html#partitions-number",
+				MarkdownDescription: "The number of partitions define how many consumer instances can be started in parallel on this topic. Between 1 and 120000. Cannot be changed in place: the plan warns. Replacing the topic config deletes the Kafka topic and its messages in that environment. Read more: https://docs.axual.io/axual/2026.1/self-service/topic-management.html#partitions-number",
 				Required:            true,
 			},
 			"retention_time": schema.Int64Attribute{
@@ -85,11 +85,11 @@ func (r *topicConfigResource) Schema(ctx context.Context, req resource.SchemaReq
 				},
 			},
 			"topic": schema.StringAttribute{
-				MarkdownDescription: "The Topic this topic configuration is associated with. It cannot be changed: the plan warns and the apply fails, so remove the topic config and create it again.",
+				MarkdownDescription: "The Topic this topic configuration is associated with. Cannot be changed in place: the plan warns. Replacing the topic config deletes the Kafka topic and its messages in that environment.",
 				Required:            true,
 			},
 			"environment": schema.StringAttribute{
-				MarkdownDescription: "The environment this topic configuration is associated with. It cannot be changed: the plan warns and the apply fails, so remove the topic config and create it again.",
+				MarkdownDescription: "The environment this topic configuration is associated with. Cannot be changed in place: the plan warns. Replacing the topic config deletes the Kafka topic and its messages in that environment.",
 				Required:            true,
 			},
 			"key_schema_version": schema.StringAttribute{
@@ -103,7 +103,7 @@ func (r *topicConfigResource) Schema(ctx context.Context, req resource.SchemaReq
 			// Optional+Computed: omitting properties from config keeps the previous state (no-op).
 			// To remove all properties, set properties = {} explicitly.
 			"properties": schema.MapAttribute{
-				MarkdownDescription: "Kafka properties of the topic in this environment. Allowed keys: `compression.type`, `compression.gzip.level`, `compression.lz4.level`, `compression.zstd.level`, `delete.retention.ms`, `max.compaction.lag.ms`, `min.compaction.lag.ms`, `min.cleanable.dirty.ratio`, `message.timestamp.type`, `message.timestamp.before.max.ms`, `message.timestamp.after.max.ms`, `message.timestamp.difference.max.ms`, `retention.bytes`, `segment.bytes`, `segment.ms`, and `flush.messages` and `flush.ms` on Platform Manager 17.0.0 when its setting `axual.topicmanagement.allow-topic-flush-properties` is on (it is off by default; then Platform Manager refuses them with \"Found an unsupported property.\"). A compression level needs `compression.type` with the same codec in the same map. Kafka 4.0 removed `message.timestamp.difference.max.ms`: on Kafka 4 use `message.timestamp.before.max.ms` and `message.timestamp.after.max.ms`. Read more: https://docs.axual.io/axual/2026.1/self-service/topic-management.html#supported-kafka-properties",
+				MarkdownDescription: "Kafka properties of the topic in this environment. Allowed keys: `compression.type`, `compression.gzip.level`, `compression.lz4.level`, `compression.zstd.level`, `delete.retention.ms`, `max.compaction.lag.ms`, `min.compaction.lag.ms`, `min.cleanable.dirty.ratio`, `message.timestamp.type`, `message.timestamp.before.max.ms`, `message.timestamp.after.max.ms`, `message.timestamp.difference.max.ms`, `retention.bytes`, `segment.bytes`, `segment.ms`, and `flush.messages` and `flush.ms` (Platform Manager 17.0.0 or later, when its setting `axual.topicmanagement.allow-topic-flush-properties` is on). See the notes on the resource page. Read more: https://docs.axual.io/axual/2026.1/self-service/topic-management.html#supported-kafka-properties",
 				Optional:            true,
 				Computed:            true,
 				ElementType:         types.StringType,
@@ -151,9 +151,13 @@ func (r *topicConfigResource) ModifyPlan(ctx context.Context, req resource.Modif
 		}
 		if changedKnown(plan.Topic, state.Topic) {
 			warnChangeRefused(&resp.Diagnostics, "topic", "a topic config", "")
+		} else if plan.Topic.IsUnknown() {
+			warnParentMayChange(&resp.Diagnostics, "topic", "the topic config", "topic")
 		}
 		if changedKnown(plan.Environment, state.Environment) {
 			warnChangeRefused(&resp.Diagnostics, "environment", "a topic config", "")
+		} else if plan.Environment.IsUnknown() {
+			warnParentMayChange(&resp.Diagnostics, "environment", "the topic config", "environment")
 		}
 		refuseRemovedSchemaVersion(&resp.Diagnostics, "key_schema_version", plan.KeySchemaVersion, state.KeySchemaVersion)
 		refuseRemovedSchemaVersion(&resp.Diagnostics, "value_schema_version", plan.ValueSchemaVersion, state.ValueSchemaVersion)

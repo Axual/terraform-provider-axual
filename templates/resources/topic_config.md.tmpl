@@ -3,7 +3,13 @@
 {{ .Description | trimspace }}
 
 ## Required Roles
-- STREAM_ADMIN, or a member of the topic's owner group (a group manager when the tenant allows only resource managers to change resources), or, in a private environment, ENVIRONMENT_ADMIN or the environment owner.
+- STREAM_ADMIN, or a member of the topic's owner group, or, in a private environment, ENVIRONMENT_ADMIN or the environment owner.
+- When the tenant setting "only resource managers may update and deploy" is on, you must also be a resource manager of that group (set in Self-Service; the provider cannot set it).
+
+## Kafka properties
+- A compression level (`compression.gzip.level`, `compression.lz4.level`, `compression.zstd.level`) needs `compression.type` with the same codec in the same map, or Platform Manager answers "Compression level does not match compression type."
+- `flush.messages` and `flush.ms` need Platform Manager 17.0.0 or later with its setting `axual.topicmanagement.allow-topic-flush-properties` on (off by default). Otherwise Platform Manager answers "Found an unsupported property.", and an older Platform Manager is refused in the plan.
+- Kafka 4.0 removed `message.timestamp.difference.max.ms`: on Kafka 4 use `message.timestamp.before.max.ms` and `message.timestamp.after.max.ms`.
 
 {{ .SchemaMarkdown | trimspace }}
 

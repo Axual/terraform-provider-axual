@@ -407,6 +407,8 @@ func (r *applicationCredentialResource) ModifyPlan(ctx context.Context, req reso
 		}
 		if changedKnown(planned, current) {
 			warnChangeRefused(&resp.Diagnostics, name, "an application credential", "")
+		} else if planned.IsUnknown() && !current.IsNull() && name != "target" {
+			warnParentMayChange(&resp.Diagnostics, name, "the credential", name)
 		}
 	}
 }
