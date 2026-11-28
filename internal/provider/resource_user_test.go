@@ -37,7 +37,7 @@ func TestMapUserKeepsAnEmptyRoleSet(t *testing.T) {
 }
 
 // A 3.2.x state of a user with no roles has roles = null. Applied with -refresh=false, the plan keeps
-// null: the user keeps its roles, and the state keeps the planned null, or Terraform rejects the result.
+// null: the user keeps its roles (no roles are sent), and the state keeps the planned null, or Terraform rejects the result.
 func TestUserUpdateKeepsTheRolesWhenThePlanHasNone(t *testing.T) {
 	var sentRoles string
 	client := fakePM(t, func(w http.ResponseWriter, r *http.Request) {
@@ -86,8 +86,8 @@ func TestUserUpdateKeepsTheRolesWhenThePlanHasNone(t *testing.T) {
 
 			var saved userResourceData
 			resp.State.Get(ctx, &saved)
-			if resp.Diagnostics.HasError() || sentRoles != `[{"name":"STREAM_AUTHOR"}]` || saved.Roles.String() != test.expectedState {
-				t.Errorf("update = %v, sent roles %s, saved roles %s; expected the user's current roles sent and %s saved",
+			if resp.Diagnostics.HasError() || sentRoles != "" || saved.Roles.String() != test.expectedState {
+				t.Errorf("update = %v, sent roles %s, saved roles %s; expected no roles sent and %s saved",
 					resp.Diagnostics, sentRoles, saved.Roles, test.expectedState)
 			}
 		})

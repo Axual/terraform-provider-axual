@@ -10,16 +10,16 @@ Topic Config resource. Once the Topic has been created, the next step to actuall
 
 ### Required
 
-- `environment` (String) The environment this topic configuration is associated with. It cannot be changed: the apply fails, so remove the topic config and create it again.
-- `partitions` (Number) The number of partitions define how many consumer instances can be started in parallel on this topic. Between 1 and 120000. It cannot be changed: the apply fails, so remove the topic config and create it again. Read more: https://docs.axual.io/axual/2026.1/self-service/topic-management.html#partitions-number
+- `environment` (String) The environment this topic configuration is associated with. It cannot be changed: the plan warns and the apply fails, so remove the topic config and create it again.
+- `partitions` (Number) The number of partitions define how many consumer instances can be started in parallel on this topic. Between 1 and 120000. It cannot be changed: the plan warns and the apply fails, so remove the topic config and create it again. Read more: https://docs.axual.io/axual/2026.1/self-service/topic-management.html#partitions-number
 - `retention_time` (Number) Determine how long the messages should be available on a topic. There should be an agreed value most likely discussed in Intake session with the team supporting Axual Platform. In most cases, it is 7 days. The value is in milliseconds, from 1000 to 160704000000 (5 years). `-1` means infinite retention: messages are never deleted, so disk usage grows without limit. `-1` needs Platform Manager 17.0.0 or later; with an older one, the plan fails. Read more: https://docs.axual.io/axual/2026.1/self-service/topic-management.html#retention-time
-- `topic` (String) The Topic this topic configuration is associated with. It cannot be changed: the apply fails, so remove the topic config and create it again.
+- `topic` (String) The Topic this topic configuration is associated with. It cannot be changed: the plan warns and the apply fails, so remove the topic config and create it again.
 
 ### Optional
 
 - `force` (Boolean) Force the update of topic configuration even in case of incompatible schema changes. Defaults to false.
 - `key_schema_version` (String) The schema version this topic config supports for the key.
-- `properties` (Map of String) You can define Kafka properties for your topic here. All options are: `segment.ms`, `retention.bytes`, `min.compaction.lag.ms`, `max.compaction.lag.ms`, `message.timestamp.difference.max.ms`, `message.timestamp.type` Read more: https://docs.axual.io/axual/2026.1/self-service/topic-management.html#supported-kafka-properties
+- `properties` (Map of String) Kafka properties of the topic in this environment. Allowed keys: `compression.type`, `compression.gzip.level`, `compression.lz4.level`, `compression.zstd.level`, `delete.retention.ms`, `max.compaction.lag.ms`, `min.compaction.lag.ms`, `min.cleanable.dirty.ratio`, `message.timestamp.type`, `message.timestamp.before.max.ms`, `message.timestamp.after.max.ms`, `message.timestamp.difference.max.ms`, `retention.bytes`, `segment.bytes`, `segment.ms`, and `flush.messages` and `flush.ms` on Platform Manager 17.0.0 when its setting `axual.topicmanagement.allow-topic-flush-properties` is on (it is off by default; then Platform Manager refuses them with "Found an unsupported property."). A compression level needs `compression.type` with the same codec in the same map. Kafka 4.0 removed `message.timestamp.difference.max.ms`: on Kafka 4 use `message.timestamp.before.max.ms` and `message.timestamp.after.max.ms`. Read more: https://docs.axual.io/axual/2026.1/self-service/topic-management.html#supported-kafka-properties
 - `value_schema_version` (String) The schema version this topic config supports for the value.
 
 ### Read-Only

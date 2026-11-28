@@ -12,6 +12,7 @@ import (
 	"axual.com/terraform-provider-axual/internal/provider/utils"
 	"github.com/hashicorp/terraform-plugin-framework-validators/mapvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -30,6 +31,15 @@ var _ resource.ResourceWithModifyPlan = &topicConfigResource{}
 // Platform Manager accepts retention_time = -1 from 16.1.0 on. Older versions set retention.ms=-1 on
 // the topic and only then answer 400, so the plan refuses -1 on them.
 const infiniteRetentionMajor, infiniteRetentionMinor = 16, 1
+
+// topicConfigPropertyKeys are the keys Platform Manager accepts in properties (StreamProperties, the
+// "available" ones; the same on 15.0.x and 16.0.x, and 17.0.0 adds flush.messages and flush.ms).
+var topicConfigPropertyKeys = []string{
+	"compression.type", "compression.gzip.level", "compression.lz4.level", "compression.zstd.level",
+	"delete.retention.ms", "flush.messages", "flush.ms", "max.compaction.lag.ms", "message.timestamp.after.max.ms",
+	"message.timestamp.before.max.ms", "message.timestamp.difference.max.ms", "message.timestamp.type",
+	"min.cleanable.dirty.ratio", "min.compaction.lag.ms", "retention.bytes", "segment.bytes", "segment.ms",
+}
 
 func NewTopicConfigResource(provider AxualProvider) resource.Resource {
 	return &topicConfigResource{
@@ -64,7 +74,7 @@ func (r *topicConfigResource) Schema(ctx context.Context, req resource.SchemaReq
 
 		Attributes: map[string]schema.Attribute{
 			"partitions": schema.Int64Attribute{
-				MarkdownDescription: "The number of partitions define how many consumer instances can be started in parallel on this topic. Between 1 and 120000. It cannot be changed: the apply fails, so remove the topic config and create it again. Read more: https://docs.axual.io/axual/2026.1/self-service/topic-management.html#partitions-number",
+				MarkdownDescription: "The number of partitions define how many consumer instances can be started in parallel on this topic. Between 1 and 120000. It cannot be changed: the plan warns and the apply fails, so remove the topic config and create it again. Read more: https://docs.axual.io/axual/2026.1/self-service/topic-management.html#partitions-number",
 				Required:            true,
 			},
 			"retention_time": schema.Int64Attribute{
@@ -75,11 +85,11 @@ func (r *topicConfigResource) Schema(ctx context.Context, req resource.SchemaReq
 				},
 			},
 			"topic": schema.StringAttribute{
-				MarkdownDescription: "The Topic this topic configuration is associated with. It cannot be changed: the apply fails, so remove the topic config and create it again.",
+				MarkdownDescription: "The Topic this topic configuration is associated with. It cannot be changed: the plan warns and the apply fails, so remove the topic config and create it again.",
 				Required:            true,
 			},
 			"environment": schema.StringAttribute{
-				MarkdownDescription: "The environment this topic configuration is associated with. It cannot be changed: the apply fails, so remove the topic config and create it again.",
+				MarkdownDescription: "The environment this topic configuration is associated with. It cannot be changed: the plan warns and the apply fails, so remove the topic config and create it again.",
 				Required:            true,
 			},
 			"key_schema_version": schema.StringAttribute{
@@ -93,7 +103,7 @@ func (r *topicConfigResource) Schema(ctx context.Context, req resource.SchemaReq
 			// Optional+Computed: omitting properties from config keeps the previous state (no-op).
 			// To remove all properties, set properties = {} explicitly.
 			"properties": schema.MapAttribute{
-				MarkdownDescription: "You can define Kafka properties for your topic here. All options are: `segment.ms`, `retention.bytes`, `min.compaction.lag.ms`, `max.compaction.lag.ms`, `message.timestamp.difference.max.ms`, `message.timestamp.type` Read more: https://docs.axual.io/axual/2026.1/self-service/topic-management.html#supported-kafka-properties",
+				MarkdownDescription: "Kafka properties of the topic in this environment. Allowed keys: `compression.type`, `compression.gzip.level`, `compression.lz4.level`, `compression.zstd.level`, `delete.retention.ms`, `max.compaction.lag.ms`, `min.compaction.lag.ms`, `min.cleanable.dirty.ratio`, `message.timestamp.type`, `message.timestamp.before.max.ms`, `message.timestamp.after.max.ms`, `message.timestamp.difference.max.ms`, `retention.bytes`, `segment.bytes`, `segment.ms`, and `flush.messages` and `flush.ms` on Platform Manager 17.0.0 when its setting `axual.topicmanagement.allow-topic-flush-properties` is on (it is off by default; then Platform Manager refuses them with \"Found an unsupported property.\"). A compression level needs `compression.type` with the same codec in the same map. Kafka 4.0 removed `message.timestamp.difference.max.ms`: on Kafka 4 use `message.timestamp.before.max.ms` and `message.timestamp.after.max.ms`. Read more: https://docs.axual.io/axual/2026.1/self-service/topic-management.html#supported-kafka-properties",
 				Optional:            true,
 				Computed:            true,
 				ElementType:         types.StringType,
@@ -101,7 +111,7 @@ func (r *topicConfigResource) Schema(ctx context.Context, req resource.SchemaReq
 					mapplanmodifier.UseStateForUnknown(),
 				},
 				Validators: []validator.Map{
-					mapvalidator.KeysAre(stringvalidator.OneOf("max.compaction.lag.ms", "message.timestamp.difference.max.ms", "message.timestamp.type", "min.compaction.lag.ms", "retention.bytes", "segment.ms")),
+					mapvalidator.KeysAre(stringvalidator.OneOf(topicConfigPropertyKeys...)),
 				},
 			},
 			"id": schema.StringAttribute{
@@ -122,32 +132,93 @@ func (r *topicConfigResource) Schema(ctx context.Context, req resource.SchemaReq
 // ModifyPlan refuses a new retention_time = -1 when Platform Manager is older than 16.1.0, or when its
 // version cannot be read.
 func (r *topicConfigResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
-	if req.Plan.Raw.IsNull() || r.provider.client == nil {
+	if req.Plan.Raw.IsNull() {
 		return
 	}
 	var plan topicConfigResourceData
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
-	if resp.Diagnostics.HasError() || plan.RetentionTime.IsUnknown() || plan.RetentionTime.ValueInt64() != -1 {
+	var state *topicConfigResourceData
+	if !req.State.Raw.IsNull() {
+		state = &topicConfigResourceData{}
+		resp.Diagnostics.Append(req.State.Get(ctx, state)...)
+	}
+	if resp.Diagnostics.HasError() {
 		return
 	}
-	if !req.State.Raw.IsNull() {
-		var state topicConfigResourceData
-		resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
-		if resp.Diagnostics.HasError() || state.RetentionTime.ValueInt64() == -1 {
-			return
+	if state != nil {
+		if changedKnown(plan.Partitions, state.Partitions) {
+			warnChangeRefused(&resp.Diagnostics, "partitions", "a topic config", "")
+		}
+		if changedKnown(plan.Topic, state.Topic) {
+			warnChangeRefused(&resp.Diagnostics, "topic", "a topic config", "")
+		}
+		if changedKnown(plan.Environment, state.Environment) {
+			warnChangeRefused(&resp.Diagnostics, "environment", "a topic config", "")
+		}
+		refuseRemovedSchemaVersion(&resp.Diagnostics, "key_schema_version", plan.KeySchemaVersion, state.KeySchemaVersion)
+		refuseRemovedSchemaVersion(&resp.Diagnostics, "value_schema_version", plan.ValueSchemaVersion, state.ValueSchemaVersion)
+	}
+	if r.provider.client == nil || resp.Diagnostics.HasError() {
+		return
+	}
+	newInfinite := !plan.RetentionTime.IsUnknown() && plan.RetentionTime.ValueInt64() == -1 &&
+		(state == nil || state.RetentionTime.ValueInt64() != -1)
+	newFlush := newFlushProperties(plan.Properties, state)
+	if !newInfinite && len(newFlush) == 0 {
+		return
+	}
+	version, err := r.provider.client.GetPlatformVersion()
+	if newInfinite {
+		summary := fmt.Sprintf("retention_time = -1 needs Platform Manager %s or later", releaseName(infiniteRetentionMajor, infiniteRetentionMinor))
+		if err != nil {
+			resp.Diagnostics.AddAttributeError(path.Root("retention_time"), versionUnreadableSummary("retention_time = -1"),
+				fmt.Sprintf("%s, and reading the version failed: %s", summary, err))
+		} else if !SupportsInfiniteRetention(version) {
+			resp.Diagnostics.AddAttributeError(path.Root("retention_time"), summary,
+				fmt.Sprintf("This Platform Manager is %s. It would set infinite retention on the topic and then fail.", version))
 		}
 	}
-	summary := fmt.Sprintf("retention_time = -1 needs Platform Manager %s or later", releaseName(infiniteRetentionMajor, infiniteRetentionMinor))
-	version, err := r.provider.client.GetPlatformVersion()
-	if err != nil {
-		resp.Diagnostics.AddAttributeError(path.Root("retention_time"), versionUnreadableSummary("retention_time = -1"),
-			fmt.Sprintf("%s, and reading the version failed: %s", summary, err))
+	for _, key := range newFlush {
+		requirePlatformVersion(&resp.Diagnostics, version, err, path.Root("properties").AtMapKey(key), "The property "+key,
+			flushPropertiesMajor, flushPropertiesMinor, "It refuses the property, so the apply would fail.")
+	}
+}
+
+// refuseRemovedSchemaVersion stops the plan when a schema version is removed from the configuration.
+// Platform Manager keeps the schema version, so the apply would end in "Provider produced inconsistent
+// result after apply".
+func refuseRemovedSchemaVersion(diags *diag.Diagnostics, attribute string, planned, current types.String) {
+	if !planned.IsNull() || current.IsNull() {
 		return
 	}
-	if !SupportsInfiniteRetention(version) {
-		resp.Diagnostics.AddAttributeError(path.Root("retention_time"), summary,
-			fmt.Sprintf("This Platform Manager is %s. It would set infinite retention on the topic and then fail.", version))
+	diags.AddAttributeError(path.Root(attribute), fmt.Sprintf("%s cannot be removed", attribute),
+		fmt.Sprintf("The topic uses a schema, and Platform Manager keeps the schema version of its topic config. Set `%s` to the "+
+			"schema version to use. To stop using a schema, remove the topic config, change the topic, and create the topic config again.", attribute))
+}
+
+// flushPropertiesMajor and flushPropertiesMinor: Platform Manager 17.0.0 (16.1.0-SNAPSHOT builds) is the
+// first to accept flush.messages and flush.ms.
+const flushPropertiesMajor, flushPropertiesMinor = 16, 1
+
+// newFlushProperties returns the flush properties that the plan adds or changes.
+func newFlushProperties(planned types.Map, current *topicConfigResourceData) []string {
+	if planned.IsNull() || planned.IsUnknown() {
+		return nil
 	}
+	var keys []string
+	for _, key := range []string{"flush.messages", "flush.ms"} {
+		value, ok := planned.Elements()[key]
+		if !ok {
+			continue
+		}
+		if current != nil && !current.Properties.IsNull() && !current.Properties.IsUnknown() {
+			if old, had := current.Properties.Elements()[key]; had && old.Equal(value) {
+				continue
+			}
+		}
+		keys = append(keys, key)
+	}
+	return keys
 }
 
 // SupportsInfiniteRetention reports whether a Platform Manager version, as GET /info returns it,

@@ -22,6 +22,7 @@ import (
 
 var _ resource.Resource = &applicationCredentialResource{}
 var _ resource.ResourceWithImportState = &applicationCredentialResource{}
+var _ resource.ResourceWithModifyPlan = &applicationCredentialResource{}
 
 func NewApplicationCredentialResource(provider AxualProvider) resource.Resource {
 	return &applicationCredentialResource{
@@ -388,4 +389,24 @@ func deriveTargetFromTypes(authTypes []webclient.AuthType) string {
 		}
 	}
 	return "KAFKA"
+}
+
+// ModifyPlan warns about a change of application, environment or target: Platform Manager cannot
+// change them, and the update fails.
+func (r *applicationCredentialResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.Plan.Raw.IsNull() || req.State.Raw.IsNull() {
+		return
+	}
+	// Only these attributes: types is a plain list and cannot hold an unknown planned value.
+	for _, name := range []string{"application", "environment", "target"} {
+		var planned, current types.String
+		resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root(name), &planned)...)
+		resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root(name), &current)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		if changedKnown(planned, current) {
+			warnChangeRefused(&resp.Diagnostics, name, "an application credential", "")
+		}
+	}
 }

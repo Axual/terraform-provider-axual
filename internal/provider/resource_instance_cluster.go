@@ -369,6 +369,13 @@ func (r *instanceClusterResource) ValidateConfig(ctx context.Context, req resour
 	if registry.Api.IsNull() || registry.Api.IsUnknown() {
 		return
 	}
+	if registry.Api.ValueString() == "APICURIO_V2" {
+		// api needs Platform Manager 17.0.0, and 17.0.0 refuses APICURIO_V2 for it (AXPD-12769).
+		resp.Diagnostics.AddAttributeError(path.Root("schema_registry").AtName("api"), "api APICURIO_V2 is refused",
+			"Platform Manager 17.0.0, the first version that accepts api, refuses APICURIO_V2 as the api of the schema registry: use APICURIO_V3. "+
+				"APICURIO_V2 is still accepted as the api of an entry in client_endpoints.")
+		return
+	}
 	if want := schemaRegistryTypeOfApi[registry.Api.ValueString()]; want != "" && want != registry.Type.ValueString() {
 		resp.Diagnostics.AddAttributeError(path.Root("schema_registry").AtName("api"), "api does not match type",
 			fmt.Sprintf("api %s is for a %s registry, but type is %s.", registry.Api.ValueString(), want, registry.Type.ValueString()))

@@ -9,7 +9,7 @@
 
 ## Limitations
 - Leaving out `properties` keeps the properties the topic has. `properties = {}` removes them.
-- `name`, `key_type`, `value_type`, `key_schema` and `value_schema` cannot change while the topic has an `axual_topic_config`: Platform Manager refuses it, for example with "Name cannot be changed because the stream has active stream configuration." Remove the topic configs first.
+- `name`, `key_type`, `value_type`, `key_schema` and `value_schema` cannot change while the topic has an `axual_topic_config`: Platform Manager refuses it, for example with "Name cannot be changed because the stream has active stream configuration." The plan warns about such a change when the topic has topic configs. Remove the topic configs first, or in the same apply.
 
 {{ .SchemaMarkdown | trimspace }}
 

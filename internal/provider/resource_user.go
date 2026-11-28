@@ -83,7 +83,7 @@ func (r *userResource) Schema(ctx context.Context, req resource.SchemaRequest, r
 				MarkdownDescription: "Roles attributed to the user. Leave it out to keep the roles the user has; `roles = []` removes all roles. " +
 					"Valid names: `TENANT_ADMIN`, `APPLICATION_ADMIN`, `APPLICATION_AUTHOR`, `STREAM_ADMIN`, `STREAM_AUTHOR`, `ENVIRONMENT_ADMIN`, " +
 					"`ENVIRONMENT_AUTHOR`, `SCHEMA_ADMIN`, `SCHEMA_AUTHOR`, `BILLING_VIEWER`, and `PLATFORM_ADMIN` from Platform Manager 17.0.0. " +
-					"Only a Super Admin can set `SUPER_ADMIN` and `BILLING_INTERNAL`. Every change of an `axual_user` sends the roles, so it needs TENANT_ADMIN.",
+					"Only a Super Admin can set `SUPER_ADMIN` and `BILLING_INTERNAL`. A change of the roles needs TENANT_ADMIN. The provider sends the roles only when they change, so a user without TENANT_ADMIN can change the other fields of their own user.",
 				Optional: true,
 				Computed: true,
 				PlanModifiers: []planmodifier.Set{
@@ -156,14 +156,29 @@ func (r *userResource) Update(ctx context.Context, req resource.UpdateRequest, r
 		return
 	}
 
-	roles, err := r.desiredRoles(ctx, data)
-	if err != nil {
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to read the roles of user %s, got error: %s", data.Id.ValueString(), err))
+	var state userResourceData
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
 		return
 	}
+	// Send the roles only when they change: setting roles needs TENANT_ADMIN, so a user without it can
+	// then still change the other fields of their own user.
+	updateRoles := rolesChange(data.Roles, state.Roles)
+	var roles []Role
+	if updateRoles {
+		var err error
+		roles, err = r.desiredRoles(ctx, data)
+		if err != nil {
+			resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to read the roles of user %s, got error: %s", data.Id.ValueString(), err))
+			return
+		}
+	}
 	userRequest := createUserRequestFromData(ctx, &data, roles)
+	if !updateRoles {
+		userRequest.Roles = nil
+	}
 
-	user, err := r.provider.client.UpdateUser(data.Id.ValueString(), userRequest)
+	user, err := r.provider.client.UpdateUser(data.Id.ValueString(), userRequest, updateRoles)
 	if err != nil {
 		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to update user, got error: %s", err))
 		return
@@ -202,6 +217,19 @@ func (r *userResource) ImportState(ctx context.Context, req resource.ImportState
 	importByIDOrKey(ctx, req, resp, importByEmailPrefix, func(key string) (string, error) {
 		return findUserIDByEmail(r.provider.client, key)
 	})
+}
+
+// rolesChange reports whether the planned roles differ from the roles in the state. Left out (null or
+// unknown) keeps the roles the user has. A state without roles (from 3.2.x) counts as a change, so the
+// planned roles are sent.
+func rolesChange(planned, current types.Set) bool {
+	if planned.IsNull() || planned.IsUnknown() {
+		return false
+	}
+	if current.IsNull() || current.IsUnknown() {
+		return true
+	}
+	return !planned.Equal(current)
 }
 
 // desiredRoles returns the roles to send. Null or unknown roles (left out while the state has none, for

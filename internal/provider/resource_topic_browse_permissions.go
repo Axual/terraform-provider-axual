@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -42,8 +43,11 @@ func (r *topicBrowsePermissionsResource) Schema(ctx context.Context, req resourc
 		MarkdownDescription: "With this resource you can configure who can browse a topic's messages in a specified environment.\n> Only works if the Environment's Instance has Granular Stream Browse Permissions turned on.\n>\n> Granular Stream browse permissions are disabled in private environments and in public environments with the authorization issuer set to \"auto\".\n\nEither users or groups need to be specified — both can't be empty.\n\nRead more: https://docs.axual.io/axual/2026.1/self-service/topic-browse.html#controlling-permissions-to-browse-a-topic",
 		Attributes: map[string]schema.Attribute{
 			"topic_config": schema.StringAttribute{
-				MarkdownDescription: "UID of the Topic configuration. A change does not move the permissions: they stay on the old topic configuration, and the next plan creates them on the new one. To move them, remove the block in one apply and add it again in the next.",
+				MarkdownDescription: "UID of the Topic configuration. A change replaces the permissions: Terraform removes them from the old topic configuration and adds them to the new one.",
 				Required:            true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.RequiresReplace(),
+				},
 			},
 			"users": schema.SetAttribute{
 				MarkdownDescription: "Set of users who are given Topic Browse permissions. User can't give Granular Stream Browse Permissions to the user he is logged in as.",

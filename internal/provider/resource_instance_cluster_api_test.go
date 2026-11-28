@@ -286,7 +286,7 @@ func TestInstanceClusterConfigRefusesApiOfAnotherType(t *testing.T) {
 	}{
 		"CONFLUENT_V7 on APICURIO": {"APICURIO", "CONFLUENT_V7", true},
 		"APICURIO_V2 on CONFLUENT": {"CONFLUENT", "APICURIO_V2", true},
-		"APICURIO_V2 on APICURIO":  {"APICURIO", "APICURIO_V2", false},
+		"APICURIO_V2 on APICURIO":  {"APICURIO", "APICURIO_V2", true}, // api needs 17.0.0, which refuses APICURIO_V2
 		"no api":                   {"CONFLUENT", "", false},
 	} {
 		t.Run(name, func(t *testing.T) {

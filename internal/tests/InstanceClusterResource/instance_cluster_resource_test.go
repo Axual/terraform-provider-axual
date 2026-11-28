@@ -36,6 +36,11 @@ func TestInstanceClusterResource(t *testing.T) {
 				ExpectError: regexp.MustCompile(`api does not match type`),
 			},
 			{
+				// api needs Platform Manager 17.0.0, which refuses APICURIO_V2 for it: refused at plan time.
+				Config:      GetClusterProvider() + GetFile(setup, "axual_instance_cluster_api_apicurio_v2.tf"),
+				ExpectError: regexp.MustCompile(`api APICURIO_V2 is refused`),
+			},
+			{
 				Config:      GetClusterProvider() + GetFile(setup, "axual_instance_cluster_endpoints_and_listeners.tf"),
 				ExpectError: regexp.MustCompile(`cannot be specified when`),
 			},

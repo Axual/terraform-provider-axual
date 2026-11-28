@@ -147,6 +147,34 @@ func SkipWithoutVerverica(t *testing.T, config ProviderConfig) {
 	}
 }
 
+// SkipWithKsmlRuntimes skips a KSML deployment test without target_id on a Platform Manager that needs it.
+func SkipWithKsmlRuntimes(t *testing.T) {
+	t.Helper()
+	if hasKsmlRuntimes(t) {
+		t.Skip("Platform Manager has KSML runtimes, so a KSML deployment needs target_id")
+	}
+}
+
+// hasKsmlRuntimes asks for one runtime: a Platform Manager with KSML runtimes has /runtimes and answers
+// 200, one without them answers 404.
+func hasKsmlRuntimes(t *testing.T) bool {
+	t.Helper()
+	client, err := apiClient()
+	if err != nil {
+		t.Fatalf("Error signing in: %v", err)
+	}
+	err = client.RequestAndMap("GET", client.ApiURL+"/runtimes?size=1", nil, nil, nil)
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, webclient.NotFoundError):
+		return false
+	default:
+		t.Fatalf("Error asking Platform Manager whether it has KSML runtimes: %v", err)
+		return false
+	}
+}
+
 // SkipWithoutConnectCluster skips a Kafka Connect test unless test_config.yaml names two already
 // registered Kafka Connect clusters (one MTLS, one SASL_SCRAM). Unlike a Flink Cluster, these are
 // never created by this suite - registering one is an administrator action outside Terraform - so

@@ -29,6 +29,7 @@ import (
 
 var _ resource.Resource = &topicResource{}
 var _ resource.ResourceWithImportState = &topicResource{}
+var _ resource.ResourceWithModifyPlan = &topicResource{}
 
 func NewTopicResource(provider AxualProvider) resource.Resource {
 	return &topicResource{
@@ -409,5 +410,50 @@ func mapTopicResponseToData(ctx context.Context, data *topicResourceData, topic 
 		data.ValueSchema = utils.SetStringValue(topic.Embedded.ValueSchema.Uid)
 	} else {
 		data.ValueSchema = types.StringNull()
+	}
+}
+
+// ModifyPlan warns about a change of name, key_type, value_type, key_schema or value_schema while the
+// topic has topic configs: Platform Manager refuses it then ("... cannot be changed because the stream
+// has active stream configuration."). Without topic configs, Platform Manager changes them in place.
+func (r *topicResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.Plan.Raw.IsNull() || req.State.Raw.IsNull() || r.provider.client == nil {
+		return
+	}
+	var plan, state topicResourceData
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	var changed []string
+	for _, field := range []struct {
+		name             string
+		planned, current types.String
+	}{
+		{"name", plan.Name, state.Name},
+		{"key_type", plan.KeyType, state.KeyType},
+		{"key_schema", plan.KeySchema, state.KeySchema},
+		{"value_type", plan.ValueType, state.ValueType},
+		{"value_schema", plan.ValueSchema, state.ValueSchema},
+	} {
+		if changedKnown(field.planned, field.current) {
+			changed = append(changed, field.name)
+		}
+	}
+	if len(changed) == 0 {
+		return
+	}
+	found, err := r.provider.client.FindTopicConfigsByTopic(fmt.Sprintf("%s/streams/%s", r.provider.client.ApiURL, state.Id.ValueString()))
+	if err != nil || len(found.Embedded.TopicConfigs) == 0 {
+		// Without topic configs (or when they cannot be read) there is nothing to warn about.
+		return
+	}
+	for _, name := range changed {
+		resp.Diagnostics.AddAttributeWarning(path.Root(name), fmt.Sprintf("%s cannot be changed while the topic has topic configs", name),
+			fmt.Sprintf("Platform Manager refuses a change of `%s` while the topic has topic configs, and it has %d. Unless this "+
+				"apply also removes them (Terraform deletes them first), the apply will fail. Removing a topic config deletes the "+
+				"Kafka topic and its messages in that environment. To replace the topic instead, delete it first: remove its "+
+				"block and the blocks of its topic configs and apply, then add them again.", name, len(found.Embedded.TopicConfigs)))
 	}
 }

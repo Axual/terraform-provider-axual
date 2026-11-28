@@ -51,7 +51,7 @@ func TestEnvironmentResource(t *testing.T) {
 					resource.TestCheckResourceAttr("axual_environment.tf-test-env", "name", "tf-development1"),
 					resource.TestCheckResourceAttr("axual_environment.tf-test-env", "short_name", "tfdev"),
 					resource.TestCheckResourceAttr("axual_environment.tf-test-env", "description", "This is the terraform testing environment1"),
-					resource.TestCheckResourceAttr("axual_environment.tf-test-env", "color", "#21ccd2"),
+					resource.TestCheckResourceAttr("axual_environment.tf-test-env", "color", "#ff9ea0"),
 					resource.TestCheckResourceAttr("axual_environment.tf-test-env", "visibility", "Public"),
 					resource.TestCheckResourceAttr("axual_environment.tf-test-env", "authorization_issuer", "Stream owner"),
 					resource.TestCheckResourceAttrPair("axual_environment.tf-test-env", "owners", "data.axual_group.test_group", "id"),

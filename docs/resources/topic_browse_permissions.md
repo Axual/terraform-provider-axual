@@ -18,7 +18,7 @@ Read more: https://docs.axual.io/axual/2026.1/self-service/topic-browse.html#con
 
 ### Required
 
-- `topic_config` (String) UID of the Topic configuration. A change does not move the permissions: they stay on the old topic configuration, and the next plan creates them on the new one. To move them, remove the block in one apply and add it again in the next.
+- `topic_config` (String) UID of the Topic configuration. A change replaces the permissions: Terraform removes them from the old topic configuration and adds them to the new one.
 
 ### Optional
 

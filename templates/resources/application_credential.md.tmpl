@@ -33,9 +33,11 @@ credentials are not allowed for Connector applications."
 
 ## Changing a credential
 
-A credential cannot be changed. The plan shows a change of `application`, `environment` or `target`
-as an in-place update, but the apply then fails with "API does not allow update of application
-credential". To change one of them, replace the credential: `terraform apply -replace=<address>`.
+A credential cannot be changed. A change of `application`, `environment` or `target` plans as an
+in-place update with a warning `... cannot be changed`, and the apply then fails with "API does not
+allow update of application credential". The provider does not replace the credential by itself, on
+purpose. To change one of them, delete the credential first (remove its block and apply, then add it
+again), or replace it on purpose: `terraform apply -replace=<address>`.
 The new credential has a new username and password.
 
 ## A credential replaced outside Terraform

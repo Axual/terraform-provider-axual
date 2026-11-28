@@ -39,6 +39,18 @@ func TestTopicConfigResource(t *testing.T) {
 				),
 			},
 			{
+				// Keys that Platform Manager accepts on every line, beyond the ones older providers allowed.
+				Config: GetProvider() + GetFile(
+					"axual_topic_config_setup.tf", "axual_topic_config_more_properties.tf",
+				),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("axual_topic_config.tf-topic-config", "properties.compression.type", "lz4"),
+					resource.TestCheckResourceAttr("axual_topic_config.tf-topic-config", "properties.delete.retention.ms", "86400000"),
+					resource.TestCheckResourceAttr("axual_topic_config.tf-topic-config", "properties.segment.bytes", "104857600"),
+					resource.TestCheckResourceAttr("axual_topic_config.tf-topic-config", "properties.message.timestamp.before.max.ms", "3600000"),
+				),
+			},
+			{
 				Config: GetProvider() + GetFile(
 					"axual_topic_config_setup.tf", "axual_topic_config_properties_removed.tf",
 				),
@@ -148,6 +160,14 @@ func TestTopicConfigAvroResource(t *testing.T) {
 					resource.TestCheckResourceAttrPair("axual_topic_config.example-with-schema-version", "key_schema_version", "axual_schema_version.test_key_v2", "id"),
 					resource.TestCheckResourceAttrPair("axual_topic_config.example-with-schema-version", "value_schema_version", "axual_schema_version.test_value_v2", "id"),
 				),
+			},
+			{
+				// Platform Manager keeps the schema version, so removing it is refused at plan time.
+				Config: GetProvider() + GetFile(
+					"axual_topic_config_avro_setup.tf",
+					"axual_topic_config_avro_key_version_removed.tf",
+				),
+				ExpectError: regexp.MustCompile(`key_schema_version cannot be removed`),
 			},
 			{
 				Config: GetProvider() + GetFile(

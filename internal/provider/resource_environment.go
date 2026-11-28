@@ -26,6 +26,20 @@ import (
 
 var _ resource.Resource = &environmentResource{}
 var _ resource.ResourceWithImportState = &environmentResource{}
+var _ resource.ResourceWithValidateConfig = &environmentResource{}
+
+// environmentColors are the environment colors of the Self-Service UI (src/utils/constants.ts of
+// mgmt-ui). Platform Manager accepts any value.
+var environmentColors = []string{
+	"#ff9ea0", "#f25c5c", "#ff0000", "#d42020", "#9e0a0a", "#ffcf96", "#f99535", "#f27805", "#be6110",
+	"#fee492", "#fbd04e", "#e9b105", "#d19e02", "#90eab0", "#40cc7a", "#1a9e52", "#0b6e38", "#6bdde0",
+	"#21ccd2", "#19b9be", "#069499", "#80affe", "#4686f0", "#3347e1", "#1a2dbc", "#c2a7f9", "#8b58f3",
+	"#6532cd", "#3b0d98",
+}
+
+// legacyEnvironmentColor was in the provider's color list by mistake (one digit short of #6532cd). It is
+// still accepted, so existing configurations keep working, with a warning.
+const legacyEnvironmentColor = "#532cd"
 
 // An environment delete can lose a lock to an application or topic delete that removes the same access
 // grants at the same moment (AXPD-12798, AXPD-12837). That conflict is transient, so the delete is retried
@@ -96,12 +110,10 @@ func (r *environmentResource) Schema(ctx context.Context, req resource.SchemaReq
 				},
 			},
 			"color": schema.StringAttribute{
-				MarkdownDescription: "The color used display the environment. Only these colors are allowed: `#80affe`, `#4686f0`, `#3347e1`, `#1a2dbc`, `#fee492`, `#fbd04e`, `#c2a7f9`, `#8b58f3`,`#e9b105`, `#d19e02`, `#6bdde0`, `#21ccd2`, `#19b9be`, `#069499`, `#532cd`, `#3b0d98`",
+				MarkdownDescription: "The color that shows the environment in Self-Service: one of the colors the Self-Service UI offers. `#ff9ea0`, `#f25c5c`, `#ff0000`, `#d42020`, `#9e0a0a`, `#ffcf96`, `#f99535`, `#f27805`, `#be6110`, `#90eab0`, `#40cc7a`, `#1a9e52` and `#0b6e38` are offered from Self-Service UI 13.0.0; an older UI does not offer them, but Platform Manager stores them. `#532cd` is still accepted, because earlier versions of the provider listed it by mistake: use `#6532cd`.",
 				Required:            true,
 				Validators: []validator.String{
-					stringvalidator.OneOf("#80affe", "#4686f0", "#3347e1", "#1a2dbc", "#fee492", "#fbd04e", "#c2a7f9", "#8b58f3",
-						"#e9b105", "#d19e02", "#6bdde0", "#21ccd2", "#19b9be", "#069499", "#532cd", "#3b0d98",
-					),
+					stringvalidator.OneOf(append(append([]string{}, environmentColors...), legacyEnvironmentColor)...),
 				}},
 			"visibility": schema.StringAttribute{
 				MarkdownDescription: "Can be `Public` or `Private`. The Private environments are only visible to the owning group (your team), and to Tenant Admins and Environment Admins. They are not included in dashboard visualisations.",
@@ -442,4 +454,15 @@ func mapEnvironmentResponseToData(ctx context.Context, data *environmentResource
 		}
 		data.Viewers = viewers
 	}
+}
+
+// ValidateConfig warns about the color #532cd, which the Self-Service UI does not know.
+func (r *environmentResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	var color types.String
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("color"), &color)...)
+	if color.IsNull() || color.IsUnknown() || color.ValueString() != legacyEnvironmentColor {
+		return
+	}
+	resp.Diagnostics.AddAttributeWarning(path.Root("color"), "Use #6532cd instead of #532cd",
+		"#532cd is not a color of the Self-Service UI. Earlier versions of the provider listed it by mistake instead of #6532cd.")
 }
