@@ -1,0 +1,167 @@
+package ApplicationDeploymentResource
+
+import (
+	"fmt"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+
+	. "axual.com/terraform-provider-axual/internal/tests"
+
+	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
+	"github.com/hashicorp/terraform-plugin-testing/tfversion"
+)
+
+const secretDeployment = "axual_application_deployment.secret"
+
+// secretValues are every value the test sends in secret_configs_wo. None may reach the state or the log.
+var secretValues = []string{"tf-acc-secret-one-7f3a", "tf-acc-secret-two-91c4", "tf-acc-secret-three-b20e"}
+
+// secretsNotInState fails when a secret value is in any attribute of any resource in the state. With
+// TF_LOG_PATH set (run with TF_LOG=DEBUG), the provider log is checked too.
+func secretsNotInState(values ...string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		for name, rs := range s.RootModule().Resources {
+			for attribute, value := range rs.Primary.Attributes {
+				for _, secret := range values {
+					if strings.Contains(value, secret) {
+						return fmt.Errorf("secret value found in the state: %s.%s", name, attribute)
+					}
+				}
+			}
+		}
+		if logPath := os.Getenv("TF_LOG_PATH"); logPath != "" {
+			log, err := os.ReadFile(logPath)
+			if err != nil {
+				return fmt.Errorf("reading TF_LOG_PATH %s: %w", logPath, err)
+			}
+			for _, secret := range values {
+				if strings.Contains(string(log), secret) {
+					return fmt.Errorf("secret value found in the log %s", logPath)
+				}
+			}
+		}
+		return nil
+	}
+}
+
+// TestApplicationDeploymentSecretConfigs covers secret_configs_wo on a Kafka Connect cluster: every
+// apply is followed by the framework's empty-plan check, so a `*****` read back never shows a diff.
+func TestApplicationDeploymentSecretConfigs(t *testing.T) {
+	config, err := LoadProviderConfig()
+	if err != nil {
+		t.Fatalf("Error loading provider config: %v", err)
+	}
+	SkipWithoutConnectCluster(t, config)
+	files := func(step string) string {
+		return GetConnectProvider() + GetFile("secret_setup.tf", step)
+	}
+	var deploymentId string
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: GetProviderConfig(t).ProtoV6ProviderFactories,
+		ExternalProviders:        GetProviderConfig(t).ExternalProviders,
+		// Write-only attributes need Terraform 1.11.
+		TerraformVersionChecks: []tfversion.TerraformVersionCheck{tfversion.SkipBelow(tfversion.Version1_11_0)},
+		Steps: []resource.TestStep{
+			{
+				// Scenarios 2 and 3: the secret is sent and stored, but kept out of configs and the state.
+				SkipFunc: SkipStepBefore(16, 1, "secret_configs_wo"),
+				Config:   files("secret_create.tf"),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(secretDeployment, "secret_config_keys.#", "1"),
+					resource.TestCheckTypeSetElemAttr(secretDeployment, "secret_config_keys.*", "tf.test.api.token"),
+					resource.TestCheckNoResourceAttr(secretDeployment, "configs.tf.test.api.token"),
+					resource.TestCheckNoResourceAttr(secretDeployment, "secret_configs_wo.%"),
+					resource.TestCheckResourceAttr(secretDeployment, "configs.topics", "tf-ad-secret-topic"),
+					idUnchanged(secretDeployment, &deploymentId),
+					secretsNotInState(secretValues...),
+				),
+			},
+			{
+				// Scenario 4: a plain change only; the stored secret is kept.
+				SkipFunc: SkipStepBefore(16, 1, "secret_configs_wo"),
+				Config:   files("secret_plain_change.tf"),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(secretDeployment, "configs.errors.tolerance", "none"),
+					resource.TestCheckResourceAttr(secretDeployment, "secret_config_keys.#", "1"),
+					idUnchanged(secretDeployment, &deploymentId),
+				),
+			},
+			{
+				// Scenario 4: a bumped version sends the new value.
+				SkipFunc: SkipStepBefore(16, 1, "secret_configs_wo"),
+				Config:   files("secret_bump.tf"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(secretDeployment, plancheck.ResourceActionUpdate)},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(secretDeployment, "secret_configs_wo_version", "2"),
+					idUnchanged(secretDeployment, &deploymentId),
+					secretsNotInState(secretValues...),
+				),
+			},
+			{
+				// A new key without a version bump shows a diff and is sent with its value.
+				SkipFunc: SkipStepBefore(16, 1, "secret_configs_wo"),
+				Config:   files("secret_add_key.tf"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(secretDeployment, plancheck.ResourceActionUpdate)},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(secretDeployment, "secret_config_keys.#", "2"),
+					resource.TestCheckTypeSetElemAttr(secretDeployment, "secret_config_keys.*", "tf.test.api.key"),
+					secretsNotInState(secretValues...),
+				),
+			},
+			{
+				// Scenario 5, import: secrets stay out of configs. The version is not stored on the platform.
+				SkipFunc:                SkipStepBefore(16, 1, "secret_configs_wo"),
+				ResourceName:            secretDeployment,
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"autostart", "secret_configs_wo_version"},
+				Config:                  files("secret_add_key.tf"),
+			},
+			{
+				// Scenario 11: a key in both maps fails at plan time, naming it.
+				SkipFunc:    SkipStepBefore(16, 1, "secret_configs_wo"),
+				Config:      files("secret_both_maps.tf"),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`"tf\.test\.api\.token" is set in both`),
+			},
+			{
+				// Scenario 12: Platform Manager's refusal reaches the user with the key name. The
+				// refused PATCH changes nothing, so the next step starts from the stored deployment.
+				SkipFunc:    SkipStepBefore(16, 1, "secret_configs_wo"),
+				Config:      files("secret_refused_key.tf"),
+				ExpectError: regexp.MustCompile(`topics`),
+			},
+			{
+				// Scenarios 8 and 9: api.key is removed and deleted; api.token moves back to a plain value.
+				SkipFunc: SkipStepBefore(16, 1, "secret_configs_wo"),
+				Config:   files("secret_back_to_plain.tf"),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(secretDeployment, "secret_config_keys.#", "0"),
+					resource.TestCheckResourceAttr(secretDeployment, "configs.tf.test.api.token", "tf-acc-plain-token"),
+					resource.TestCheckNoResourceAttr(secretDeployment, "configs.tf.test.api.key"),
+					idUnchanged(secretDeployment, &deploymentId),
+				),
+			},
+			{
+				// Scenario 10: the plain value moves to secret_configs_wo and leaves the state.
+				SkipFunc: SkipStepBefore(16, 1, "secret_configs_wo"),
+				Config:   files("secret_plain_to_secret.tf"),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(secretDeployment, "secret_config_keys.#", "1"),
+					resource.TestCheckNoResourceAttr(secretDeployment, "configs.tf.test.api.token"),
+					secretsNotInState(append(secretValues, "tf-acc-plain-token")...),
+					idUnchanged(secretDeployment, &deploymentId),
+				),
+			},
+		},
+	})
+}

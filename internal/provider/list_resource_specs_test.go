@@ -182,6 +182,7 @@ func TestExportedDeploymentHasAutostartFalse(t *testing.T) {
 		r := spec.newResource(AxualProvider{})
 		state := stateFor(t, r, &ApplicationDeploymentResourceData{
 			Id: types.StringValue("d1"), Autostart: types.BoolValue(true), Configs: types.MapNull(types.StringType),
+			SecretConfigsWo: types.MapNull(types.StringType), SecretConfigKeys: types.SetNull(types.StringType),
 		})
 		if spec.adjust == nil {
 			t.Fatal("the deployment list resource does not adjust autostart")

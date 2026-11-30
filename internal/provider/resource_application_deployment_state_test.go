@@ -633,6 +633,7 @@ func TestIsOnlyAutostartChange(t *testing.T) {
 			SqlScript:         types.StringNull(),
 			GenerateTablesSql: types.BoolNull(),
 			Autostart:         types.BoolValue(true),
+			SecretConfigKeys:  types.SetValueMust(types.StringType, nil),
 		}
 	}
 

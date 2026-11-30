@@ -34,3 +34,21 @@ func TestDeploymentRequestLogMessagesWithoutConfigs(t *testing.T) {
 		t.Errorf("update message = %q, expected clear target true", got)
 	}
 }
+
+// Secret keys are logged by name; their values never are, also when they are merged into configs.
+func TestDeploymentRequestLogMessagesShowSecretKeysOnly(t *testing.T) {
+	keys := []string{"api.token"}
+	configs := map[string]string{"api.token": "t0k3n-value", "topics": "orders"}
+	messages := []string{
+		createRequestLogMessage(webclient.ApplicationDeploymentCreateRequest{Application: "app1", Environment: "env1", Configs: configs, SecretConfigKeys: &keys}),
+		updateRequestLogMessage(webclient.ApplicationDeploymentUpdateRequest{Configs: configs, SecretConfigKeys: &keys}),
+	}
+	for _, message := range messages {
+		if strings.Contains(message, "t0k3n-value") {
+			t.Errorf("message shows a secret value: %s", message)
+		}
+		if !strings.Contains(message, `secret config keys ["api.token"]`) {
+			t.Errorf("message does not list the secret keys: %s", message)
+		}
+	}
+}

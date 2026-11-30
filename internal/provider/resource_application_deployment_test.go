@@ -409,7 +409,7 @@ func TestUpdateRequestSendsTargetOnlyWhenItChanges(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			request, err := createApplicationUpdateDeploymentRequestFromData(context.Background(), &tt.plan, &tt.state)
+			request, err := createApplicationUpdateDeploymentRequestFromData(context.Background(), &tt.plan, &tt.state, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -536,12 +536,12 @@ func TestEmptyConfigsRemoveAll(t *testing.T) {
 
 	ctx := context.Background()
 	kept := ApplicationDeploymentResourceData{Configs: types.MapValueMust(types.StringType, map[string]attr.Value{})}
-	mapResponseConfigsToData(ctx, &kept, "CONNECTOR", nil)
+	mapResponseConfigsToData(ctx, &kept, "CONNECTOR", nil, nil)
 	if kept.Configs.IsNull() || len(kept.Configs.Elements()) != 0 {
 		t.Errorf("configs = %v, expected {} kept", kept.Configs)
 	}
 	unset := ApplicationDeploymentResourceData{Configs: types.MapNull(types.StringType)}
-	mapResponseConfigsToData(ctx, &unset, "CONNECTOR", nil)
+	mapResponseConfigsToData(ctx, &unset, "CONNECTOR", nil, nil)
 	if !unset.Configs.IsNull() {
 		t.Errorf("configs = %v, expected null", unset.Configs)
 	}

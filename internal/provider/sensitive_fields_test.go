@@ -16,7 +16,7 @@ func TestSensitiveFields_onlyRealSecretsAreSensitive(t *testing.T) {
 		sensitive map[string]bool
 	}{
 		"principal":  {&applicationPrincipalResource{}, map[string]bool{"principal": false, "private_key": true}},
-		"deployment": {&applicationDeploymentResource{}, map[string]bool{"configs": true, "definition": false, "sql_script": false}},
+		"deployment": {&applicationDeploymentResource{}, map[string]bool{"configs": false, "secret_configs_wo": true, "definition": false, "sql_script": false}},
 		"cluster": {&clusterResource{}, map[string]bool{
 			"broker.certificate": false, "broker.private_key": true, "broker.username": false, "broker.password": true,
 			"broker.truststore": false, "strimzi.provisioner_username": false, "strimzi.provisioner_password": true,

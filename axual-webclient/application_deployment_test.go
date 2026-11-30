@@ -78,6 +78,53 @@ func TestApplicationDeploymentUpdateRequestClearTarget(t *testing.T) {
 	}
 }
 
+// secretConfigKeys is sent as [] when there are no secrets, because Platform Manager reads a missing
+// or null list as "keep the current marks" and then turns a new PASSWORD field into a secret by itself.
+// A nil list leaves the field out, which KSML and FLINK_SQL deployments need: they refuse it.
+func TestApplicationDeploymentRequestsSecretConfigKeys(t *testing.T) {
+	none, keys := []string{}, []string{"pw"}
+	tests := []struct {
+		name    string
+		request any
+		want    string
+	}{
+		{"create, no secrets", ApplicationDeploymentCreateRequest{Application: "a", Environment: "e", Configs: map[string]string{"x": "1"}, SecretConfigKeys: &none},
+			`{"application":"a","environment":"e","configs":{"x":"1"},"secretConfigKeys":[]}`},
+		{"create, secrets", ApplicationDeploymentCreateRequest{Application: "a", Environment: "e", Configs: map[string]string{"pw": "s"}, SecretConfigKeys: &keys},
+			`{"application":"a","environment":"e","configs":{"pw":"s"},"secretConfigKeys":["pw"]}`},
+		{"create, left out", ApplicationDeploymentCreateRequest{Application: "a", Environment: "e"},
+			`{"application":"a","environment":"e"}`},
+		{"update, no secrets", ApplicationDeploymentUpdateRequest{Configs: map[string]string{}, SecretConfigKeys: &none},
+			`{"configs":{},"secretConfigKeys":[]}`},
+		{"update, left out", ApplicationDeploymentUpdateRequest{Configs: map[string]string{}},
+			`{"configs":{}}`},
+		{"update, clear target", ApplicationDeploymentUpdateRequest{Configs: map[string]string{}, SecretConfigKeys: &keys, ClearTarget: true},
+			`{"configs":{},"secretConfigKeys":["pw"],"targetId":null,"targetVersion":null}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body, err := json.Marshal(tt.request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(body) != tt.want {
+				t.Errorf("body = %s, want %s", body, tt.want)
+			}
+		})
+	}
+}
+
+// The response lists the secret keys; a Platform Manager without secrets leaves the field out.
+func TestApplicationDeploymentResponseSecretConfigKeys(t *testing.T) {
+	var response ApplicationDeploymentResponse
+	if err := json.Unmarshal([]byte(`{"configs":[{"configKey":"pw","configValue":"*****"}],"secretConfigKeys":["pw"]}`), &response); err != nil {
+		t.Fatal(err)
+	}
+	if len(response.SecretConfigKeys) != 1 || response.SecretConfigKeys[0] != "pw" {
+		t.Errorf("SecretConfigKeys = %v, want [pw]", response.SecretConfigKeys)
+	}
+}
+
 // TestUpdateApplicationDeploymentFallsBackToPut covers Platform Manager 15.0.x, which has no PATCH
 // endpoint for a deployment and refuses the body with 400 "Could not read payload".
 func TestUpdateApplicationDeploymentFallsBackToPut(t *testing.T) {

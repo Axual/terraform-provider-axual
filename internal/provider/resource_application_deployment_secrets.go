@@ -1,0 +1,137 @@
+package provider
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+	"github.com/hashicorp/terraform-plugin-framework/types"
+)
+
+// configuredSecretConfigs reads the write-only `secret_configs_wo` from the configuration; the plan
+// and the state never hold it. It returns nil when the map is not set.
+func configuredSecretConfigs(ctx context.Context, config tfsdk.Config) (map[string]string, diag.Diagnostics) {
+	var secrets types.Map
+	diags := config.GetAttribute(ctx, path.Root("secret_configs_wo"), &secrets)
+	if diags.HasError() || secrets.IsNull() || secrets.IsUnknown() {
+		return nil, diags
+	}
+	values := make(map[string]string, len(secrets.Elements()))
+	for key, value := range secrets.Elements() {
+		text, ok := value.(types.String)
+		if !ok || text.IsNull() || text.IsUnknown() {
+			diags.AddAttributeError(path.Root("secret_configs_wo").AtMapKey(key), "Invalid secret config",
+				fmt.Sprintf("The value of %q in `secret_configs_wo` is not a known string.", key))
+			continue
+		}
+		values[key] = text.ValueString()
+	}
+	return values, diags
+}
+
+// plannedSecretConfigKeys is the planned `secret_config_keys`: the keys of the configured
+// `secret_configs_wo`, unknown while the map is.
+func plannedSecretConfigKeys(secrets types.Map) types.Set {
+	if secrets.IsUnknown() {
+		return types.SetUnknown(types.StringType)
+	}
+	return stringSetValue(slices.Collect(maps.Keys(secrets.Elements())))
+}
+
+// secretKeysOnly returns the keys of a configured `secret_configs_wo`, without their values.
+func secretKeysOnly(secrets types.Map) map[string]string {
+	keys := make(map[string]string, len(secrets.Elements()))
+	for key := range secrets.Elements() {
+		keys[key] = ""
+	}
+	return keys
+}
+
+// refuseSecretConfigs refuses secrets on a KSML or FLINK_SQL deployment: Platform Manager stores
+// secrets for Connectors only.
+func refuseSecretConfigs(deploymentType string, secrets map[string]string) diag.Diagnostics {
+	var diags diag.Diagnostics
+	if len(secrets) > 0 && !isConnector(deploymentType) {
+		diags.AddAttributeError(path.Root("secret_configs_wo"), "Secret configs are only for Connector deployments",
+			fmt.Sprintf("This is a %s deployment. `secret_configs_wo` is only supported for Connector deployments; remove it.", deploymentType))
+	}
+	return diags
+}
+
+// secretConfigsToSend returns the secret values for an update. A secret Platform Manager already
+// stores is sent as `*****`, which keeps it, unless the version changed. Any other secret is sent
+// with its value: `*****` for a key with nothing stored is refused.
+func secretConfigsToSend(secrets map[string]string, versionChanged bool, stored map[string]bool) map[string]string {
+	toSend := make(map[string]string, len(secrets))
+	for key, value := range secrets {
+		if !versionChanged && stored[key] {
+			value = secretConfigMask
+		}
+		toSend[key] = value
+	}
+	return toSend
+}
+
+// mergeSecretConfigs adds the secrets to the plain configs and lists their keys, sorted. The list is
+// never nil: a Connector always sends secretConfigKeys, so Platform Manager never turns a plain value
+// into a secret by itself.
+func mergeSecretConfigs(configs map[string]string, secrets map[string]string) (map[string]string, *[]string) {
+	merged := make(map[string]string, len(configs)+len(secrets))
+	maps.Copy(merged, configs)
+	maps.Copy(merged, secrets)
+	keys := slices.Sorted(maps.Keys(secrets))
+	if keys == nil {
+		keys = []string{}
+	}
+	return merged, &keys
+}
+
+// withoutKeys returns configs without the given keys.
+func withoutKeys(configs types.Map, keys map[string]string) types.Map {
+	if configs.IsNull() || configs.IsUnknown() || len(keys) == 0 {
+		return configs
+	}
+	kept := map[string]attr.Value{}
+	for key, value := range configs.Elements() {
+		if _, ok := keys[key]; !ok {
+			kept[key] = value
+		}
+	}
+	return types.MapValueMust(types.StringType, kept)
+}
+
+// setMembers returns the elements of a set of strings; null and unknown give none.
+func setMembers(set types.Set) map[string]bool {
+	values := map[string]bool{}
+	if set.IsNull() || set.IsUnknown() {
+		return values
+	}
+	for _, element := range set.Elements() {
+		if text, ok := element.(types.String); ok {
+			values[text.ValueString()] = true
+		}
+	}
+	return values
+}
+
+// stringSetValue is a set of the given strings; nil gives an empty set.
+func stringSetValue(values []string) types.Set {
+	elements := make([]attr.Value, 0, len(values))
+	for _, value := range slices.Sorted(slices.Values(values)) {
+		elements = append(elements, types.StringValue(value))
+	}
+	return types.SetValueMust(types.StringType, elements)
+}
+
+// secretKeysForLog returns the secret keys of a request for a log line: key names only.
+func secretKeysForLog(keys *[]string) []string {
+	if keys == nil {
+		return nil
+	}
+	return *keys
+}
