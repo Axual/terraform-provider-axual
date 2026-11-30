@@ -7,7 +7,7 @@ The **Axual Terraform Provider** integrates Axual's Self-Service for Apache Kafk
 
 This empowers teams to monitor, manage, and automate their Kafka streaming environments efficiently.
 
-Learn more: [Axual Self-Service Documentation](https://docs.axual.io/axual/2026.1/self-service/index.html)
+Learn more: [Axual Self-Service Documentation](https://docs.axual.io/axual/2026.3/self-service/index.html)
 
 ## Example Usage
 
@@ -26,7 +26,7 @@ terraform {
 }
 
 variable "axual_client_secret" {
-  description = "Client secret of the service account. Set it with TF_VAR_axual_client_secret, or omit client_secret below and set AXUAL_CLIENT_SECRET instead."
+  description = "Client secret of the service account. Set it with TF_VAR_axual_client_secret. To use AXUAL_CLIENT_SECRET instead, remove this variable and the client_secret line below."
   type        = string
   sensitive   = true
 }
@@ -49,7 +49,13 @@ provider "axual" {
 
 A tenant admin creates the service account and gives you its client ID and secret. The
 secret is shown once, so keep it somewhere your pipeline can read it and pass it in with
-`AXUAL_CLIENT_SECRET` rather than writing it into a `.tf` file.
+`AXUAL_CLIENT_SECRET` rather than writing it into a `.tf` file. The tenant admin also gives the
+service account the roles in "Required Roles" below. The uid of the service account is the last part
+of its page URL in Self-Service (`.../service-accounts/<uid>`); the example needs it in Step 2.
+
+Service accounts need Platform Manager 16.0.0 or later. On Platform Manager 15.0.x, use the
+deprecated `username` and `password` instead (see
+[Service account authentication](guides/service-account-authentication.md)).
 
 Service accounts can also authenticate with **no secret at all**, using a token from your
 own identity provider. See the
@@ -66,18 +72,28 @@ Before using the provider:
 
 - Ensure users are created in both Axual Self-Service and the authentication system.
 - Use the `axual_user` data source to reference yourself.
-- Use the `axual_instance` data source to reference existing clusters.
+- Set `service_account_uid` to the uid of the service account from Step 1 (not its client ID). The
+  example adds it to the group that owns all resources (see "Required Roles"). On Platform Manager
+  15.0.x (username and password), remove `service_account_uid` from the example.
+- Use the `axual_instance` data source to reference an existing instance.
 
 #### Full Example
 - The following example demonstrates the basic functionality of Axual Self-Service. For more advanced features, refer to the 'Resources' and 'Guides' sections.
 
 ```terraform
-# This TerraForm file shows the basic capabilities of the TerraForm provider for Axual
+# This Terraform file shows the basic capabilities of the Terraform provider for Axual
 
 # The Terraform provider cannot be used to create a user. Please ensure that a user already exists in the self-service before proceeding. To verify, please try logging into the UI.
-# Look up yourself by e-mail – change the address
+# Look up yourself by e-mail - change the address
 data "axual_user" "my-user" {
   email = "<your_email>"
+}
+
+# The service account that the provider signs in with (see provider.tf) must be a member of the
+# group that owns the resources below, or Platform Manager answers 403 for most of them.
+variable "service_account_uid" {
+  type        = string
+  description = "The uid of the service account (not its client ID): the last part of its page URL in Self-Service."
 }
 
 # Replace with the short name of your instance
@@ -92,6 +108,7 @@ resource "axual_group" "tenant_admin_group" {
  name          = "Tenant Admin Group"
  members       = [
    data.axual_user.my-user.id,
+   var.service_account_uid,
  ]
 }
 
@@ -124,7 +141,9 @@ resource "axual_application" "log_scraper" {
 }
 
 # Principal for the log_scraper app in the ‘development’ environment
-# Please make sure the certificate matches the CA of the instance
+# Use your own certificate: it must chain to a CA certificate of the instance.
+# The certificate in certs/ only works on an instance that trusts the Axual dummy CA, and it is valid
+# until 2027-04-08. Platform Manager refuses an expired certificate.
 resource "axual_application_principal" "log_scraper_in_dev_principal" {
   environment = axual_environment.development.id
   application = axual_application.log_scraper.id
@@ -145,6 +164,8 @@ resource "axual_schema_version" "axual_gitops_test_schema_version1" {
   body = file("avro-schemas/gitops_test_v1.avsc")
   version = "1.0.0"
   description = "Gitops test schema version"
+  # Members of the owner group may delete the schema. Without owners, a delete can need SCHEMA_ADMIN.
+  owners = axual_group.tenant_admin_group.id
 }
 
 resource "axual_topic" "logs" {
@@ -159,7 +180,7 @@ resource "axual_topic" "logs" {
 
 resource "axual_topic_config" "logs_in_dev" {
   partitions = 1
-  retention_time = 864000  # 10 days
+  retention_time = 864000000  # 10 days, in milliseconds
   topic = axual_topic.logs.id
   environment = axual_environment.development.id
   properties = {"segment.ms"="600012", "retention.bytes"="-1"}
@@ -199,23 +220,51 @@ This will:
 - Deploy a topic and ACL
 - Approve application access
 
+The same identity requests and approves the access. This works only when self-approval is on for
+the instance (the default).
 
 #### Required Roles
 
-To run the above configuration, your user must have the following roles:
+To run the above configuration, the identity in the provider block (normally the service account)
+needs the following roles to create these resources. To change or delete them, it must also be a
+member of the group in `owners`. A principal, topic config, grant or decision needs no role, only
+membership of the owner group. Without that membership, Platform Manager answers `403`. The example
+adds the service account to the group with `service_account_uid`.
 
-| Role                 | Required For                                                                         |
-|----------------------|--------------------------------------------------------------------------------------|
-| `TENANT_ADMIN`       | `axual_user`, `axual_group`                                                          |
-| `SCHEMA_AUTHOR`      | `axual_schema_version`                                                               |
-| `STREAM_AUTHOR`      | `axual_topic`, `axual_topic_config`, `axual_application_access_grant_decision`       |
-| `APPLICATION_AUTHOR` | `axual_application`, `axual_application_principal`, `axual_application_access_grant` |
-| `ENVIRONMENT_AUTHOR` | `axual_environment`                                                                  |
+| Role                 | Required For             |
+|----------------------|--------------------------|
+| `TENANT_ADMIN`       | `axual_group`            |
+| `SCHEMA_AUTHOR`      | `axual_schema_version`   |
+| `STREAM_AUTHOR`      | `axual_topic`            |
+| `APPLICATION_AUTHOR` | `axual_application`      |
+| `ENVIRONMENT_AUTHOR` | `axual_environment`      |
 
 ### Step 3 – Verify & Continue
-- Go to `/overview` in Axual Self-Service UI to confirm the application is producing to the topic.
+- Go to the topic in the Axual Self-Service UI to confirm the application has consume access.
 - Connect any Kafka client (e.g. Java) using the created certificate or credentials.
-- Terraform will store sensitive values (such as credentials) in the `terraform.tfstate` file — please ensure that it is properly secured.
+- Terraform will store sensitive values (such as credentials) in the `terraform.tfstate` file - please ensure that it is properly secured.
+
+<!-- schema generated by tfplugindocs -->
+## Schema
+
+### Required
+
+- `apiurl` (String) URL that will be used by the client for all resource requests
+- `authurl` (String) Token URL
+
+### Optional
+
+- `audience` (String, Deprecated) Audience for OAUTH.
+- `authmode` (String, Deprecated) Authentication mode.
+- `client_id` (String) Client ID of the service account. Not used by federated service accounts, which Keycloak identifies from the assertion. Can be omitted if the environment variable `AXUAL_CLIENT_ID` is set.
+- `client_secret` (String, Sensitive) Client secret of the service account. Setting it selects service account authentication with a secret. Can be omitted if the environment variable `AXUAL_CLIENT_SECRET` is set. Needs Platform Manager 16.0.0 or later.
+- `clientid` (String, Deprecated) Client ID to be used for oauth.
+- `oidc_token` (String, Sensitive) The assertion a federated service account authenticates with: a token issued by your own identity provider, not an Axual token. Setting it selects federated authentication, which sends no client secret at all. Can be omitted if the environment variable `AXUAL_OIDC_TOKEN` is set, which is the usual way to supply it from a CI pipeline. Needs Platform Manager 16.0.0 or later.
+- `oidc_token_file` (String) Path to a file holding the assertion a federated service account authenticates with. The file is read again every time the access token is renewed, so use this rather than `oidc_token` when something rewrites the assertion as it rotates. Can be omitted if the environment variable `AXUAL_OIDC_TOKEN_FILE` is set. Needs Platform Manager 16.0.0 or later.
+- `password` (String, Sensitive) Password belonging to the user. Can be omitted if the environment variable `AXUAL_AUTH_PASSWORD` is set. Deprecated: use a service account instead.
+- `realm` (String) Axual realm used for the requests. This is your tenant's short name.
+- `scopes` (List of String) OAuth authorization server scopes. Only applies to username and password authentication; service account authentication does not send a scope.
+- `username` (String) Username for all requests. Will be used to acquire a token. Can be omitted if the environment variable `AXUAL_AUTH_USERNAME` is set. Deprecated: use a service account instead.
 
 ## GitOps: Multi-Repo Architecture
 
@@ -236,8 +285,8 @@ The Axual Terraform provider enables a distributed GitOps setup across teams:
 - Resources are shared via data sources
 
 ##  Limitations
-- Terraform-created users are **not** added to the authentication system (e.g. Keycloak), and cannot log in.
-  - Instead, use `data.axual_user` to reference existing users
+- Terraform cannot create users. Create them in the authentication system (e.g. Keycloak) and in Self-Service first.
+  - Then use `data.axual_user` to reference existing users
   - Or import them: [`terraform import`](https://registry.terraform.io/providers/Axual/axual/latest/docs/resources/user#import)
 
 ## Compatibility
@@ -257,6 +306,10 @@ The Axual Terraform provider enables a distributed GitOps setup across teams:
 | 3.1.x                      | 15.0.x - onward                      |   2026.2 - onwards          |
 | 3.2.x                      | 15.0.x - onward                      |   2026.2 - onwards          |
 | 3.3.x                      | 15.0.x - onward                      |   2026.2 - onwards          |
+
+Some resources and attributes need a newer Platform Manager than 15.0.x. Service accounts,
+`axual_connect_cluster` and Connector deployments on a Kafka Connect cluster need 16.0.0 or later.
+`axual_flink_cluster` needs Platform Manager 17.0.0 or later and provider 3.3.x or later. Each page says which version it needs.
 
 ## IDE support (IntelliJ)
 

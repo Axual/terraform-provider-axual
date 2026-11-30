@@ -21,6 +21,7 @@ import (
 )
 
 var _ resource.Resource = &schemaVersionResource{}
+var _ resource.ResourceWithModifyPlan = &schemaVersionResource{}
 var _ resource.ResourceWithImportState = &topicResource{}
 
 func NewSchemaVersionResource(provider AxualProvider) resource.Resource {
@@ -54,7 +55,7 @@ func (r *schemaVersionResource) Schema(ctx context.Context, req resource.SchemaR
 
 		Attributes: map[string]schema.Attribute{
 			"body": schema.StringAttribute{
-				MarkdownDescription: "Schema definition. For AVRO schemas, provide valid JSON. For PROTOBUF, provide .proto file content. For JSON_SCHEMA, provide valid JSON Schema definition. A change only in JSON whitespace or key order is not a change.",
+				MarkdownDescription: "Schema definition. For AVRO schemas, provide valid JSON. For PROTOBUF, provide .proto file content. For JSON_SCHEMA, provide valid JSON Schema definition; Platform Manager 16.0.0 and later refuse drafts 2019-09 and 2020-12, so use draft-07. A change only in JSON whitespace or key order is not a change.",
 				Required:            true,
 				PlanModifiers: []planmodifier.String{
 					sameJSONBody{},
@@ -405,4 +406,43 @@ func normalizeJSON(jsonStr string) (string, error) {
 		return "", err
 	}
 	return string(normalized), nil
+}
+
+// ModifyPlan warns about a change: Platform Manager cannot update a schema version. description and
+// owners belong to the schema, so a change can also come from another version of the same schema.
+func (r *schemaVersionResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.Plan.Raw.IsNull() || req.State.Raw.IsNull() {
+		return
+	}
+	var plan, state schemaVersionResourceData
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	for _, field := range []struct {
+		name             string
+		planned, current types.String
+	}{
+		{"body", plan.Body, state.Body},
+		{"version", plan.Version, state.Version},
+		{"type", plan.Type, state.Type},
+	} {
+		if changedKnown(field.planned, field.current) {
+			warnChangeRefused(&resp.Diagnostics, field.name, "a schema version", "To change the schema, add a new axual_schema_version instead.")
+		}
+	}
+	for _, field := range []struct {
+		name             string
+		planned, current types.String
+	}{
+		{"description", plan.Description, state.Description},
+		{"owners", plan.Owners, state.Owners},
+	} {
+		if changedKnown(field.planned, field.current) {
+			warnChangeRefused(&resp.Diagnostics, field.name, "a schema version",
+				fmt.Sprintf("`%s` belongs to the schema, not to one version, and every upload of a version sets it for all versions. "+
+					"Give every axual_schema_version of this schema the same `%s`, or this change comes back on every plan.", field.name, field.name))
+		}
+	}
 }

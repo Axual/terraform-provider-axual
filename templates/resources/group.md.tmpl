@@ -8,7 +8,9 @@
   with every supported version.
 
 ## Required Roles
-- TENANT_ADMIN
+- Create, delete and `iam_reference`: TENANT_ADMIN.
+- Update `name`, `email_address`, `phone_number`, `members` and `managers` of an existing group: TENANT_ADMIN or a
+  manager of that group. Only a Tenant Admin can add a service account.
 
 {{ .SchemaMarkdown | trimspace }}
 
@@ -46,7 +48,7 @@ resource "axual_group" "payments" {
 - Leave `iam_reference` out to keep the link the group has, also a link made outside Terraform, for example in Self-Service. `iam_reference = ""` makes the group Axual-managed again: the members and managers that Platform Manager has stored count again, and the next plan shows them.
 - On Platform Manager before 17.0.0, people who are members only through their token cannot create applications, topics or environments for the group, and cannot save an application in Self-Service.
 
-For a full example which shows the capabilities of the latest TerraForm provider, check https://github.com/Axual/terraform-provider-axual/tree/master/examples/axual.
+For a full example which shows the capabilities of the latest Terraform provider, check https://github.com/Axual/terraform-provider-axual/tree/master/examples/axual.
 
 ## Import
 

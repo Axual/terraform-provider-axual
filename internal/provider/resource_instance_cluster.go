@@ -276,7 +276,7 @@ func (r *instanceClusterResource) Schema(ctx context.Context, req resource.Schem
 						},
 					},
 					"api": schema.StringAttribute{
-						MarkdownDescription: "The API the registry at `url` speaks: `APICURIO_V2` or `APICURIO_V3` for `APICURIO`, `CONFLUENT_V7` for `CONFLUENT`. Needs Platform Manager 17.0.0 or later, which refuses `APICURIO_V2`; `client_endpoints` still accept it. When it is not set, Platform Manager derives it from `type` and `version`, and the provider keeps it until `type` or `version` changes.",
+						MarkdownDescription: "The API the registry at `url` speaks: `APICURIO_V3` for `APICURIO`, `CONFLUENT_V7` for `CONFLUENT`. Needs Platform Manager 17.0.0 or later. `APICURIO_V2` is valid only in `client_endpoints`. When it is not set, Platform Manager derives it from `type`: `CONFLUENT_V7` or `APICURIO_V3`. The provider keeps it until `type` or `version` changes.",
 						Optional:            true,
 						Computed:            true,
 						Validators: []validator.String{
@@ -367,6 +367,13 @@ func (r *instanceClusterResource) ValidateConfig(ctx context.Context, req resour
 			`Platform Manager refuses keycloak for a CONFLUENT registry and with authentication "No-Auth": "Keycloak details can only be provided for APICURIO schema registry with enabled authentication".`)
 	}
 	if registry.Api.IsNull() || registry.Api.IsUnknown() {
+		return
+	}
+	if registry.Api.ValueString() == "APICURIO_V2" {
+		// api needs Platform Manager 17.0.0, and 17.0.0 refuses APICURIO_V2 for it (AXPD-12769).
+		resp.Diagnostics.AddAttributeError(path.Root("schema_registry").AtName("api"), "api APICURIO_V2 is refused",
+			"Platform Manager 17.0.0, the first version that accepts api, refuses APICURIO_V2 as the api of the schema registry: use APICURIO_V3. "+
+				"APICURIO_V2 is still accepted as the api of an entry in client_endpoints.")
 		return
 	}
 	if want := schemaRegistryTypeOfApi[registry.Api.ValueString()]; want != "" && want != registry.Type.ValueString() {

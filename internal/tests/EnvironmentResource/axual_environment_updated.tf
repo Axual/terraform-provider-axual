@@ -11,7 +11,7 @@ resource "axual_environment" "tf-test-env" {
   name                 = "tf-development1"
   short_name           = "tfdev"
   description          = "This is the terraform testing environment1"
-  color                = "#21ccd2"
+  color                = "#ff9ea0"
   visibility           = "Public"
   authorization_issuer = "Stream owner"
   instance             = data.axual_instance.test_instance.id

@@ -5,9 +5,17 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 ### Added
 * `axual_tenant_settings` resource and `axual_tenant` data source: manage the settings of the tenant of the login, such as login methods, group management and the Connect, KSML and Flink switches (Platform Manager 17.0.0 or later). Only the settings in the configuration are managed, and destroy changes nothing (AXPD-12468)
+* A plan warning for a change that Platform Manager refuses in place: the credential `application`, `environment` and `target`, the topic config `topic`, `environment` and `partitions`, any `axual_schema_version` field, and the `name`, types and schemas of a topic that has topic configs. The provider does not replace these by itself (AXPD-12883)
+* `properties` of `axual_topic_config` accepts every key Platform Manager accepts; `flush.messages` and `flush.ms` need Platform Manager 17.0.0 or later (AXPD-12883)
+* `color` of `axual_environment` accepts the 29 colors of the Self-Service UI; `#532cd` still works with a warning (AXPD-12883)
 * `managers` on the `axual_group` data source, and `viewers` on the `axual_topic`, `axual_application` and `axual_environment` data sources, so a data source shows the same lists as its resource. An empty list is `[]`, not null (AXPD-9556)
 
 ### Fixed
+* An `axual_user` update sends the roles only when they change, so a user without TENANT_ADMIN can change their own user (AXPD-12883)
+* Removing `key_schema_version` or `value_schema_version` from an `axual_topic_config` gives a plan warning and a clear error at apply, instead of "Provider produced inconsistent result after apply". A `-replace` of the topic config and `terraform destroy` still work (AXPD-12883)
+* A change of `topic_config` replaces `axual_topic_browse_permissions`; before, the permissions stayed on the old topic config (AXPD-12883)
+* `api = "APICURIO_V2"` on `axual_instance_cluster` fails in the plan; Platform Manager 17.0.0 refuses it (AXPD-12883)
+* Documentation fixes: the importing guide no longer removes roles and members, the user page warns that destroy deletes the user, the front page example works as a service account, and pages say which Platform Manager version a feature needs (AXPD-12883)
 * `terraform destroy` no longer fails with `403` when it deletes an `axual_environment` at the same time as an application or topics that use it. The environment delete now retries a lost lock, like the application delete. All requests that already retry a conflict now also retry a database deadlock or lock wait timeout (AXPD-12798, AXPD-12837)
 * `terraform plan` no longer fails with `400 ... converted to null` after an `axual_environment` or `axual_schema_version` was deleted outside Terraform, for example in Self-Service. It is removed from the state, and the plan creates it again (AXPD-12855)
 * Creating or changing an `axual_flink_cluster` on a Platform Manager older than 17.0.0 now fails in the plan, not in the apply, and the whole plan stops. On Platform Manager 16.x this happens on every plan of a configuration with an `axual_flink_cluster`; the `axual_flink_cluster` page says how to get unblocked. Destroying one still works
@@ -20,6 +28,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 * The `axual_instance` warning for `connect_enabled` and `flink_enabled` names the new `axual_tenant_settings` attributes. The docs no longer say to change tenant settings in the UI (AXPD-12468)
+* Leaving out `configs`, `definition` or `sql_script` of an `axual_application_deployment` that has them gives a plan warning, and the apply stops with `Missing configs` (or `definition`, `sql_script`) before it changes anything. Before, the plan stopped, which also blocked `terraform apply -replace` and `terraform destroy` (AXPD-12883)
 * The `axual_schema_version` data source warns when `owners` is set. It never filtered anything: the data source always reads the owner of the schema. Remove `owners` from the data source block (AXPD-9556)
 
 ## [3.3.0](https://github.com/Axual/terraform-provider-axual/releases/tag/v3.3.0) - 2026-11-24

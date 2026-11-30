@@ -8,6 +8,7 @@ import (
 	. "axual.com/terraform-provider-axual/internal/tests"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 )
 
@@ -64,6 +65,19 @@ func TestTopicBrowsePermissionsResource(t *testing.T) {
 					resource.TestCheckResourceAttrPair("axual_topic_browse_permissions.tf-test-topic-browse-permissions", "users.0", "data.axual_user.ben", "id"),
 					resource.TestCheckResourceAttrPair("axual_topic_browse_permissions.tf-test-topic-browse-permissions", "groups.0", "axual_group.team-group3", "id"),
 					resource.TestCheckResourceAttr("axual_topic_browse_permissions.tf-test-topic-browse-permissions", "users.#", "1"),
+					resource.TestCheckResourceAttr("axual_topic_browse_permissions.tf-test-topic-browse-permissions", "groups.#", "1"),
+				),
+			},
+			// A new topic_config replaces the permissions: they leave the old topic config and are set on the new one.
+			{
+				Config: GetProvider() + GetFile("axual_topic_browse_permissions_moved.tf"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction("axual_topic_browse_permissions.tf-test-topic-browse-permissions", plancheck.ResourceActionReplace),
+					},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttrPair("axual_topic_browse_permissions.tf-test-topic-browse-permissions", "topic_config", "axual_topic_config.tf-topic-config-2", "id"),
 					resource.TestCheckResourceAttr("axual_topic_browse_permissions.tf-test-topic-browse-permissions", "groups.#", "1"),
 				),
 			},

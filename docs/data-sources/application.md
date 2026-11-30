@@ -29,11 +29,11 @@ data "axual_application" "logs_producer" {
 ### Read-Only
 
 - `application_class` (String) The plugin class of a Connector application, for example `com.couchbase.connect.kafka.CouchbaseSinkConnector`.
-- `application_id` (String) The Application Id of the Application, usually a fully qualified class name. Must be unique. The application ID, used in logging and to determine the consumer group (if applicable). Read more: https://docs.axual.io/axual/2026.1/self-service/application-management.html#app-id
+- `application_id` (String) The Application Id of the Application, usually a fully qualified class name. Must be unique when the tenant requires unique consumer groups. The application ID, used in logging and to determine the consumer group (if applicable). Read more: https://docs.axual.io/axual/2026.1/self-service/application-management.html#app-id
 - `application_type` (String) Axual Application type. Possible values are Custom, Connector, Ksml, or FLINK_SQL.
 - `description` (String) Application Description. A short summary describing the application
 - `id` (String) Application's unique identifier
 - `owners` (String) Application Owner
-- `type` (String) If application_type is Custom, type can be: Java, Pega, SAP, DotNet, Bridge. If application_type is Connector, type can be: SINK, SOURCE
+- `type` (String) If application_type is Custom, type is one of Java, Kafka Streams, Pega, SAP, DotNet, Bridge, Python, KSML, Other. If application_type is Connector, type is SINK or SOURCE. Ksml and FLINK_SQL applications have no type.
 - `viewers` (Set of String) The uids of the Viewer Groups of this application. Members of these groups can view the authentications (principals and credentials) of the application. Read more: https://docs.axual.io/axual/2026.1/self-service/user-group-management.html#viewer-groups
 - `visibility` (String) The visibility of the application: `Public` or `Private`. A Private application is not shown in overviews such as the topic graph. Read more: https://docs.axual.io/axual/2026.1/self-service/application-management.html#app-visibility
