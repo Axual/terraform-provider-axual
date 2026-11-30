@@ -145,6 +145,24 @@ func TestComputeTenantChanges(t *testing.T) {
 			t.Errorf("group settings must not go through the PATCH: %v", changes.patch.Settings)
 		}
 	})
+	t.Run("automatic creation on while IAM is off is refused, and nothing is sent", func(t *testing.T) {
+		iamOff := testTenantValues(t, map[string]types.Bool{
+			"iam_group_management": types.BoolValue(false), "axual_group_management": types.BoolValue(true),
+			"automatic_iam_group_creation": types.BoolValue(false),
+		}, types.Int64Null())
+		configured := testTenantValues(t, map[string]types.Bool{
+			"notifications_enabled": types.BoolValue(true), "automatic_iam_group_creation": types.BoolValue(true),
+		}, types.Int64Null())
+		changes, diags := computeTenantChanges(ctx, configured, iamOff)
+		if !diags.HasError() || !changes.empty() {
+			t.Errorf("diagnostics %v, changes %+v: expected an error and no change", diags, changes)
+		}
+		// With IAM switched on in the same configuration, it is fine.
+		configured.Bools["iam_group_management"] = types.BoolValue(true)
+		if _, diags := computeTenantChanges(ctx, configured, iamOff); diags.HasError() {
+			t.Errorf("IAM on and automatic creation on: %v", diags)
+		}
+	})
 	t.Run("only the Axual setting sends only the Axual block", func(t *testing.T) {
 		changes, _ := computeTenantChanges(ctx, testTenantValues(t, map[string]types.Bool{"axual_group_management": types.BoolValue(false)}, types.Int64Null()), current)
 		g := changes.group
@@ -412,6 +430,28 @@ func TestTenantSettingsModifyPlan(t *testing.T) {
 			t.Error("a plan without a change marks data_masking_enabled unknown")
 		}
 	})
+	t.Run("create with automatic creation on reads IAM from the tenant", func(t *testing.T) {
+		for name, tc := range map[string]struct {
+			tenantIam string
+			values    map[string]attr.Value
+			wantError bool
+		}{
+			"IAM off in the tenant":         {"false", map[string]attr.Value{"automatic_iam_group_creation": types.BoolValue(true)}, true},
+			"IAM on in the tenant":          {"true", map[string]attr.Value{"automatic_iam_group_creation": types.BoolValue(true)}, false},
+			"IAM switched on in the config": {"false", map[string]attr.Value{"automatic_iam_group_creation": types.BoolValue(true), "iam_group_management": types.BoolValue(true)}, false},
+		} {
+			t.Run(name, func(t *testing.T) {
+				pm := newFakeTenantPM("16.0.5")
+				pm.settings["iamGroupManagementEnabled"] = strPtr(tc.tenantIam)
+				r := newTenantSettingsTestResource(t, pm)
+				config := tenantSettingsRaw(t, r, tc.values)
+				resp := modifyTenantPlan(t, r, config, config, tenantSettingsRaw(t, r, nil))
+				if resp.Diagnostics.HasError() != tc.wantError {
+					t.Errorf("error = %v, expected %v: %v", resp.Diagnostics.HasError(), tc.wantError, resp.Diagnostics)
+				}
+			})
+		}
+	})
 	t.Run("IAM off plans automatic creation off", func(t *testing.T) {
 		r := newTenantSettingsTestResource(t, newFakeTenantPM("16.0.5"))
 		config := tenantSettingsRaw(t, r, map[string]attr.Value{"iam_group_management": types.BoolValue(false)})
@@ -502,5 +542,25 @@ func TestPlatformManagerMessageForbidden(t *testing.T) {
 	got := platformManagerMessage(&webclient.HTTPError{StatusCode: 403, Body: `{"detail":"Access Denied","status":403}`})
 	if got != "Access Denied. Changing tenant settings needs the TENANT_ADMIN role (status 403)" {
 		t.Errorf("message = %q", got)
+	}
+}
+
+// Create with automatic_iam_group_creation = true on a tenant with IAM off: the plan has no state, so
+// iam_group_management is unknown there. The apply must refuse it before anything is sent.
+func TestTenantSettingsCreateRefusesAutomaticCreationWithoutIam(t *testing.T) {
+	ctx := context.Background()
+	pm := newFakeTenantPM("16.0.5") // IAM off
+	r := newTenantSettingsTestResource(t, pm)
+	config := tenantSettingsRaw(t, r, map[string]attr.Value{
+		"notifications_enabled":        types.BoolValue(true),
+		"automatic_iam_group_creation": types.BoolValue(true),
+	})
+	resp := resource.CreateResponse{State: tenantSettingsRaw(t, r, nil)}
+	r.Create(ctx, resource.CreateRequest{Config: tfsdk.Config{Schema: config.Schema, Raw: config.Raw}}, &resp)
+	if !resp.Diagnostics.HasError() {
+		t.Fatal("expected an error")
+	}
+	if len(pm.patches)+len(pm.groups) != 0 {
+		t.Errorf("nothing may be sent, got %v %v", pm.patches, pm.groups)
 	}
 }

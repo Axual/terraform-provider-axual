@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -156,6 +157,11 @@ func tenantMethodsRequest(mechanisms []string) []webclient.TenantAuthenticationM
 	return out
 }
 
+const (
+	autoNeedsIamSummary = "automatic_iam_group_creation needs iam_group_management"
+	autoNeedsIamDetail  = "Automatic IAM group creation cannot be on while IAM group management is off. Set iam_group_management = true, or automatic_iam_group_creation = false."
+)
+
 // tenantChanges are the calls that bring a tenant to the wanted values.
 type tenantChanges struct {
 	patch webclient.TenantSettingsPatch
@@ -207,6 +213,12 @@ func computeTenantChanges(ctx context.Context, configured, current tenantSetting
 	iam, iamManaged := pick("iam_group_management")
 	axual, axualManaged := pick("axual_group_management")
 	auto, autoManaged := pick("automatic_iam_group_creation")
+	// Refused before anything is sent. On create the plan cannot always see this: iam_group_management is unknown
+	// there when the configuration leaves it out.
+	if autoManaged && auto && !iam {
+		diags.AddAttributeError(path.Root("automatic_iam_group_creation"), autoNeedsIamSummary, autoNeedsIamDetail)
+		return tenantChanges{}, diags
+	}
 	if !iam {
 		auto = false
 	}

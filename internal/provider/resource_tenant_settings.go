@@ -241,8 +241,16 @@ func (r *tenantSettingsResource) ModifyPlan(ctx context.Context, req resource.Mo
 			"iam_group_management and axual_group_management would both be false, and Platform Manager refuses that. Keep one of them true.")
 	}
 	if isFalse(iam) && isTrue(configured.Bools["automatic_iam_group_creation"]) {
-		resp.Diagnostics.AddAttributeError(path.Root("automatic_iam_group_creation"), "automatic_iam_group_creation needs iam_group_management",
-			"Automatic IAM group creation cannot be on while IAM group management is off. Set iam_group_management = true, or automatic_iam_group_creation = false.")
+		resp.Diagnostics.AddAttributeError(path.Root("automatic_iam_group_creation"), autoNeedsIamSummary, autoNeedsIamDetail)
+	}
+	// On create there is no state, so iam_group_management is unknown when the configuration leaves it out: read it
+	// from the tenant.
+	if req.State.Raw.IsNull() && isTrue(configured.Bools["automatic_iam_group_creation"]) && configured.Bools["iam_group_management"].IsNull() &&
+		r.provider.client != nil {
+		if tenant, err := r.provider.client.GetTenant(); err == nil && !settingBool(tenant.Settings, settingIamGroupManagement, false) {
+			resp.Diagnostics.AddAttributeError(path.Root("automatic_iam_group_creation"), autoNeedsIamSummary,
+				"IAM group management is off for the tenant. Set iam_group_management = true, or automatic_iam_group_creation = false.")
+		}
 	}
 	// Switching IAM off also switches automatic creation off (the provider sends both together).
 	if isFalse(iam) && configured.Bools["automatic_iam_group_creation"].IsNull() && !isFalse(planned.Bools["automatic_iam_group_creation"]) {
