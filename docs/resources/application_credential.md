@@ -13,7 +13,7 @@ An Application Credential is a security credential (SASL) that uniquely authenti
   later. Other credentials work with every supported version.
 
 ## Required Roles
-- APPLICATION_ADMIN, or a member of the group that owns the application. When the tenant setting "only resource managers may update and deploy" is on, you must also be a resource manager of that group (set in Self-Service; the provider cannot set it).
+- APPLICATION_ADMIN, or a member of the group that owns the application. When the tenant setting "only resource managers may update and deploy" is on (`only_resource_manager_can_update_and_deploy` of `axual_tenant_settings`), you must also be a resource manager of that group (set in Self-Service; the provider cannot set it).
 
 ## Connector applications on a registered Kafka Connect cluster
 

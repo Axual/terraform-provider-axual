@@ -71,7 +71,7 @@ The Grant request will remain in the Pending state until approved or rejected by
 
 - The Application Team revokes its own access by deleting its `axual_application_access_grant`.
 - This needs a member of the group that owns the application, or a user with the `APPLICATION_ADMIN`
-  role. When the tenant setting "only resource managers may update and deploy" is on, the member must also be a resource manager of that group (set in Self-Service; the provider cannot set it).
+  role. When the tenant setting "only resource managers may update and deploy" is on (`only_resource_manager_can_update_and_deploy` of `axual_tenant_settings`), the member must also be a resource manager of that group (set in Self-Service; the provider cannot set it).
 - The Topic Team revokes by setting `decision = "DENIED"` with a `reason`.
 - After a revoke, the Topic Team's decision stays in place; nothing fails.
 - To get access again, the Application Team adds its grant back, or changes `request_again`; the same

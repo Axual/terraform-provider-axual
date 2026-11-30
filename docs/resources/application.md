@@ -7,12 +7,13 @@ An application is responsible for producing and/or consuming data on a topic, wh
 - `application_type = "FLINK_SQL"` needs Platform Manager 16.0.0 or later. The other types work with
   every supported version.
 - From Platform Manager 17.0.0, a `Connector`, `Ksml` or `FLINK_SQL` application needs that runtime
-  enabled in the tenant settings. A new tenant starts with them off. Existing tenants get them
+  enabled in the tenant settings (`connect_runtime_enabled`, `ksml_runtime_enabled` or `flink_runtime_enabled` of
+  `axual_tenant_settings`). A new tenant starts with them off. Existing tenants get them
   enabled on the upgrade.
 
 ## Required Roles
 - Create: APPLICATION_AUTHOR or APPLICATION_ADMIN
-- Change or delete: APPLICATION_ADMIN, or a member of the group that owns the application. When the tenant setting "only resource managers may update and deploy" is on, you must also be a resource manager of that group (set in Self-Service; the provider cannot set it).
+- Change or delete: APPLICATION_ADMIN, or a member of the group that owns the application. When the tenant setting "only resource managers may update and deploy" is on (`only_resource_manager_can_update_and_deploy` of `axual_tenant_settings`), you must also be a resource manager of that group (set in Self-Service; the provider cannot set it).
 
 ## Features
 Axual Terraform Provider supports the Custom, Connector, KSML and Flink SQL application types (`application_type` values `Custom`, `Connector`, `Ksml` and `FLINK_SQL`). Read more: https://docs.axual.io/axual/2026.1/self-service/application-management.html#application-types

@@ -7,7 +7,7 @@ A topic represents a flow of information (messages), which is continuously updat
   member of, unless you are TENANT_ADMIN or APPLICATION_ADMIN. Otherwise Platform Manager answers "You do not belong to
   this group/team."
 - Change or delete: STREAM_ADMIN, or a member of the owner group.
-- When the tenant setting "only resource managers may update and deploy" is on, you must also be a resource manager of that group (set in Self-Service; the provider cannot set it).
+- When the tenant setting "only resource managers may update and deploy" is on (`only_resource_manager_can_update_and_deploy` of `axual_tenant_settings`), you must also be a resource manager of that group (set in Self-Service; the provider cannot set it).
 
 ## Limitations
 - Leaving out `properties` keeps the properties the topic has. `properties = {}` removes them.

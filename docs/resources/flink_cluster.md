@@ -15,7 +15,7 @@ A Flink Cluster registers a Ververica Platform namespace on an Instance-Cluster,
 
 ## Prerequisites
 
-- Flink must be enabled for the tenant: a Tenant Admin sets the tenant setting `flinkRuntimeEnabled`. Without it, the API refuses the create with "Flink is disabled for this tenant. A Tenant Admin can enable it in the tenant settings."
+- Flink must be enabled for the tenant: a Tenant Admin sets `flink_runtime_enabled = true` in `axual_tenant_settings`. Without it, the API refuses the create with "Flink is disabled for this tenant. A Tenant Admin can enable it in the tenant settings."
 - You can register more than one Flink Cluster per Instance-Cluster combination. The name must be unique within your tenant.
 - Both create and update validate the connection live against Ververica Platform, so a wrong `namespace`, `workspace` or `deployment_target` fails the apply rather than the first deployment: expect "The provided namespace is invalid" or "The provided deployment-target: `<name>` was not found". An unreachable `url` or a rejected `api_token` fails the same way.
 

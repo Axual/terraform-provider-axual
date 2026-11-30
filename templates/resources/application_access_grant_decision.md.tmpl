@@ -31,7 +31,7 @@ The decision finds its grant by `grant_id` first, then by application UID, then 
 
 ## Required Roles
 - STREAM_ADMIN or be part of the Team that owns the Topic
-- When the tenant setting "only resource managers may update and deploy" is on, you must also be a resource manager of that group (set in Self-Service; the provider cannot set it).
+- When the tenant setting "only resource managers may update and deploy" is on (`only_resource_manager_can_update_and_deploy` of `axual_tenant_settings`), you must also be a resource manager of that group (set in Self-Service; the provider cannot set it).
 
 {{ .SchemaMarkdown | trimspace }}
 
