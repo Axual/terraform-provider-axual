@@ -1,7 +1,10 @@
 package ApplicationDeploymentResource
 
 import (
+	"bytes"
 	"fmt"
+	"io"
+	"log"
 	"os"
 	"regexp"
 	"strings"
@@ -20,8 +23,13 @@ const secretDeployment = "axual_application_deployment.secret"
 // secretValues are every value the test sends in secret_configs_wo. None may reach the state or the log.
 var secretValues = []string{"tf-acc-secret-one-7f3a", "tf-acc-secret-two-91c4", "tf-acc-secret-three-b20e"}
 
-// secretsNotInState fails when a secret value is in any attribute of any resource in the state. With
-// TF_LOG_PATH set (run with TF_LOG=DEBUG), the provider log is checked too.
+// providerLog captures what the in-process provider writes with the standard log package (the HTTP
+// client logs there), so the check below can search it.
+var providerLog bytes.Buffer
+
+// secretsNotInState fails when a secret value is in any attribute of any resource in the state, in the
+// captured provider log, or in the log files named by TF_LOG_PATH and TF_ACC_LOG_PATH (run with
+// TF_LOG=DEBUG).
 func secretsNotInState(values ...string) resource.TestCheckFunc {
 	return func(s *terraform.State) error {
 		for name, rs := range s.RootModule().Resources {
@@ -33,14 +41,20 @@ func secretsNotInState(values ...string) resource.TestCheckFunc {
 				}
 			}
 		}
-		if logPath := os.Getenv("TF_LOG_PATH"); logPath != "" {
-			log, err := os.ReadFile(logPath)
-			if err != nil {
-				return fmt.Errorf("reading TF_LOG_PATH %s: %w", logPath, err)
+		logs := map[string]string{"the captured provider log": providerLog.String()}
+		for _, name := range []string{"TF_LOG_PATH", "TF_ACC_LOG_PATH"} {
+			if logPath := os.Getenv(name); logPath != "" {
+				content, err := os.ReadFile(logPath)
+				if err != nil {
+					return fmt.Errorf("reading %s %s: %w", name, logPath, err)
+				}
+				logs[logPath] = string(content)
 			}
+		}
+		for source, content := range logs {
 			for _, secret := range values {
-				if strings.Contains(string(log), secret) {
-					return fmt.Errorf("secret value found in the log %s", logPath)
+				if strings.Contains(content, secret) {
+					return fmt.Errorf("secret value found in %s", source)
 				}
 			}
 		}
@@ -60,6 +74,14 @@ func TestApplicationDeploymentSecretConfigs(t *testing.T) {
 		return GetConnectProvider() + GetFile("secret_setup.tf", step)
 	}
 	var deploymentId string
+	providerLog.Reset()
+	log.SetOutput(io.MultiWriter(os.Stderr, &providerLog))
+	t.Cleanup(func() {
+		log.SetOutput(os.Stderr)
+		if providerLog.Len() == 0 {
+			t.Log("WARNING: nothing was captured from the provider's standard log, so the log check proved nothing for it")
+		}
+	})
 
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: GetProviderConfig(t).ProtoV6ProviderFactories,
@@ -125,6 +147,13 @@ func TestApplicationDeploymentSecretConfigs(t *testing.T) {
 				ImportStateVerify:       true,
 				ImportStateVerifyIgnore: []string{"autostart", "secret_configs_wo_version"},
 				Config:                  files("secret_add_key.tf"),
+			},
+			{
+				// Adopting the deployment without its secrets stops the plan instead of deleting them.
+				SkipFunc:    SkipStepBefore(16, 1, "secret_configs_wo"),
+				Config:      files("secret_missing.tf"),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`Missing secret_configs_wo`),
 			},
 			{
 				// Scenario 11: a key in both maps fails at plan time, naming it.

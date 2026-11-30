@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -61,6 +62,30 @@ func refuseSecretConfigs(deploymentType string, secrets map[string]string) diag.
 			fmt.Sprintf("This is a %s deployment. `secret_configs_wo` is only supported for Connector deployments; remove it.", deploymentType))
 	}
 	return diags
+}
+
+// refuseDeletingSecrets stops a plan that would delete stored secrets only because the configuration
+// does not set `secret_configs_wo`, as after an import or `terraform query`: a key left out of a
+// request deletes its secret in the Vault. `secret_configs_wo = {}` deletes them on purpose, and a key
+// moved to `configs` is stored as a plain value instead.
+func refuseDeletingSecrets(secrets types.Map, plan, state *ApplicationDeploymentResourceData, diags *diag.Diagnostics) {
+	if !secrets.IsNull() || plan.Configs.IsUnknown() {
+		return
+	}
+	var lost []string
+	for key := range setMembers(state.SecretConfigKeys) {
+		if _, plain := plan.Configs.Elements()[key]; !plain {
+			lost = append(lost, fmt.Sprintf("%q", key))
+		}
+	}
+	if len(lost) == 0 {
+		return
+	}
+	slices.Sort(lost)
+	diags.AddAttributeError(path.Root("secret_configs_wo"), "Missing secret_configs_wo",
+		fmt.Sprintf("The deployment stores the secrets %s, but secret_configs_wo is not set. This apply would delete them from the Connector Vault. "+
+			"Set them in `secret_configs_wo` (with `secret_configs_wo_version` to send them again), or set `secret_configs_wo = {}` to delete them.",
+			strings.Join(lost, ", ")))
 }
 
 // secretConfigsToSend returns the secret values for an update. A secret Platform Manager already

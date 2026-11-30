@@ -321,6 +321,7 @@ func (r *applicationDeploymentResource) ModifyPlan(ctx context.Context, req reso
 		resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 		if !deploymentIsReplaced(&plan, &state) {
 			warnClearingDeployment(&plan, &state, &resp.Diagnostics)
+			refuseDeletingSecrets(secrets, &plan, &state, &resp.Diagnostics)
 			if hasSecrets && !state.Type.IsNull() {
 				resp.Diagnostics.Append(refuseSecretConfigs(state.Type.ValueString(), secretKeysOnly(secrets))...)
 			}
