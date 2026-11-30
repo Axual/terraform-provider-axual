@@ -25,13 +25,46 @@ var tenantPlainSettings = map[string]string{
 
 var tenantRuntimeSettings = []string{"connectRuntimeEnabled", "ksmlRuntimeEnabled", "flinkRuntimeEnabled"}
 
-// SaveTenantSettings reads the tenant of the login and puts its settings and login methods back when the test ends,
-// also after a failure. A stopped run (Ctrl-C or -timeout) does not put them back.
-func SaveTenantSettings(t *testing.T) *webclient.TenantResponse {
+// RequireTenantSettingsTests runs a test that changes the settings of the tenant only when test_config.yaml has
+// tenantSettingsTests: true, and skips it otherwise, before any call to Platform Manager. A stopped run (Ctrl-C or
+// -timeout) cannot put the settings back, so these tests must not run against a tenant by accident.
+func RequireTenantSettingsTests(t *testing.T) {
 	t.Helper()
 	if os.Getenv(resource.EnvTfAcc) == "" {
 		t.Skipf("Acceptance tests skipped unless env '%s' set", resource.EnvTfAcc)
 	}
+	config, err := LoadProviderConfig()
+	if err != nil {
+		t.Fatalf("Error loading provider config: %v", err)
+	}
+	if !config.TenantSettingsTests {
+		t.Skip("tenantSettingsTests is not true in test_config.yaml, so the tests that change the tenant settings are skipped")
+	}
+}
+
+// ReadTenant reads the tenant of the login, for a test that changes nothing in it.
+func ReadTenant(t *testing.T) *webclient.TenantResponse {
+	t.Helper()
+	if os.Getenv(resource.EnvTfAcc) == "" {
+		t.Skipf("Acceptance tests skipped unless env '%s' set", resource.EnvTfAcc)
+	}
+	client, err := apiClient()
+	if err != nil {
+		t.Fatalf("unable to build API client: %v", err)
+	}
+	tenant, err := client.GetTenant()
+	if err != nil {
+		t.Fatalf("unable to read the tenant: %v", err)
+	}
+	return tenant
+}
+
+// SaveTenantSettings reads the tenant of the login and puts its settings and login methods back when the test ends,
+// also after a failure. A stopped run (Ctrl-C or -timeout) does not put them back, so it runs only with
+// tenantSettingsTests: true (RequireTenantSettingsTests).
+func SaveTenantSettings(t *testing.T) *webclient.TenantResponse {
+	t.Helper()
+	RequireTenantSettingsTests(t)
 	client, err := apiClient()
 	if err != nil {
 		t.Fatalf("unable to build API client: %v", err)

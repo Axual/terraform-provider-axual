@@ -375,7 +375,8 @@ resource "axual_tenant_settings" "test" {
 
 // terraform query lists the tenant of the login, and the generated resource can be imported.
 func TestTenantSettingsQuery(t *testing.T) {
-	saved := SaveTenantSettings(t)
+	// Changes nothing in the tenant, so it runs without tenantSettingsTests.
+	saved := ReadTenant(t)
 	resource.Test(t, resource.TestCase{
 		TerraformVersionChecks: []tfversion.TerraformVersionCheck{
 			tfversion.SkipBelow(tfversion.Version1_14_0),

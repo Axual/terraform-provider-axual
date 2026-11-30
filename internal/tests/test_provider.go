@@ -42,6 +42,8 @@ type ProviderConfig struct {
 	TestUserEmail string `yaml:"testUserEmail"`
 	// IamGroupTests turns on the IAM group tests. Missing means false.
 	IamGroupTests bool `yaml:"iamGroupTests"`
+	// TenantSettingsTests turns on the tests that change the settings of the tenant. Missing means false.
+	TenantSettingsTests bool `yaml:"tenantSettingsTests"`
 	// Strict makes a test fail instead of skip when a key it needs is empty, so a run with an incomplete
 	// file cannot pass. Tests for a feature of a newer Platform Manager still skip. Missing means false.
 	Strict bool `yaml:"strict"`

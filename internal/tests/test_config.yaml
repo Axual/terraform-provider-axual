@@ -41,6 +41,13 @@ testUserEmail: ""
 # Write true or false without quotes: a quoted value stops every test. Missing means false.
 iamGroupTests: false
 
+# Set to true to run the tests that change the settings of your tenant (TestTenantSettingsResource,
+# TestTenantSettingsBeforeInstance, TestTenantSettingsBeforeApplication). They need a Tenant Admin. They change login
+# methods, group management, Flink and other tenant settings, and put them back at the end. A run that is stopped
+# (Ctrl-C or -timeout) cannot put them back: check the tenant settings then. Use a test tenant.
+# Write true or false without quotes. Missing means false.
+tenantSettingsTests: false
+
 # Set to true for a release run: a test then fails, and does not skip, when a value it needs is empty or a YOUR_
 # placeholder, so an incomplete file cannot hide tests that never ran (a package whose tests all skip still
 # reports ok). Tests for a feature of a newer Platform Manager still skip. Missing means false.
