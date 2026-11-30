@@ -162,7 +162,8 @@ func TestTopicConfigAvroResource(t *testing.T) {
 				),
 			},
 			{
-				// Platform Manager keeps the schema version, so removing it is refused at plan time.
+				// Platform Manager keeps the schema version, so removing it is refused at apply (the plan only warns,
+				// so that a -replace or a destroy still works).
 				Config: GetProvider() + GetFile(
 					"axual_topic_config_avro_setup.tf",
 					"axual_topic_config_avro_key_version_removed.tf",

@@ -120,8 +120,9 @@ func TestTopicConfigPlanChecks(t *testing.T) {
 			[]string{"topic is known only after apply"}, nil, 0},
 		"environment known after apply": {"16.0.5", func(d *topicConfigResourceData) { d.Environment = types.StringUnknown() },
 			[]string{"environment is known only after apply"}, nil, 0},
+		// Only a warning: ModifyPlan also runs for a -replace and before a destroy, which must work.
 		"key schema version removed": {"16.0.5", func(d *topicConfigResourceData) { d.KeySchemaVersion = types.StringNull() },
-			nil, []string{"key_schema_version cannot be removed"}, 0},
+			[]string{"key_schema_version cannot be removed"}, nil, 0},
 		"key schema version changed": {"16.0.5", func(d *topicConfigResourceData) { d.KeySchemaVersion = types.StringValue("k2") },
 			nil, nil, 0},
 		"flush.ms on 16.0.5": {"16.0.5", func(d *topicConfigResourceData) {
@@ -381,5 +382,42 @@ func TestCredentialPlanWithUnknownTypes(t *testing.T) {
 	r.ModifyPlan(ctx, req, &resp)
 	if resp.Diagnostics.HasError() || len(summaries(resp.Diagnostics, diag.SeverityWarning)) != 1 {
 		t.Errorf("diagnostics = %v, expected one warning and no error", resp.Diagnostics)
+	}
+}
+
+// Update refuses a removed schema version before any request; a replace or a destroy never calls Update.
+func TestTopicConfigUpdateRefusesARemovedSchemaVersion(t *testing.T) {
+	ctx := context.Background()
+	calls := 0
+	r := &topicConfigResource{provider: AxualProvider{client: fakePM(t, func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusInternalServerError)
+	})}}
+	state := stateFor(t, r, testTopicConfigData(map[string]string{}))
+	removed := testTopicConfigData(map[string]string{})
+	removed.KeySchemaVersion = types.StringNull()
+	planned := stateFor(t, r, removed)
+	resp := resource.UpdateResponse{State: state}
+	r.Update(ctx, resource.UpdateRequest{Plan: tfsdk.Plan{Schema: planned.Schema, Raw: planned.Raw}, State: state}, &resp)
+	if got := summaries(resp.Diagnostics, diag.SeverityError); len(got) != 1 || got[0] != "key_schema_version cannot be removed" || calls != 0 {
+		t.Errorf("errors = %v after %d calls, expected only \"key_schema_version cannot be removed\" and no call", got, calls)
+	}
+}
+
+// The deployment warns in the plan and refuses in Update when configs, a definition or a SQL script is left out.
+func TestDeploymentClearingWarnsInPlanAndRefusesInUpdate(t *testing.T) {
+	ctx := context.Background()
+	configs, _ := types.MapValueFrom(ctx, types.StringType, map[string]string{"topics": "x"})
+	state := ApplicationDeploymentResourceData{Configs: configs, Definition: types.StringNull(), SqlScript: types.StringNull()}
+	plan := state
+	plan.Configs = types.MapNull(types.StringType)
+	var planDiags, updateDiags diag.Diagnostics
+	warnClearingDeployment(&plan, &state, &planDiags)
+	refuseClearingDeployment(&plan, &state, &updateDiags)
+	if planDiags.HasError() || len(summaries(planDiags, diag.SeverityWarning)) != 1 {
+		t.Errorf("plan diagnostics = %v, expected one warning and no error", planDiags)
+	}
+	if got := summaries(updateDiags, diag.SeverityError); len(got) != 1 || got[0] != "Missing configs" {
+		t.Errorf("update diagnostics = %v, expected the error Missing configs", updateDiags)
 	}
 }

@@ -271,7 +271,7 @@ func (r *applicationDeploymentResource) ModifyPlan(ctx context.Context, req reso
 		var state ApplicationDeploymentResourceData
 		resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 		if !deploymentIsReplaced(&plan, &state) {
-			refuseClearingDeployment(&plan, &state, &resp.Diagnostics)
+			warnClearingDeployment(&plan, &state, &resp.Diagnostics)
 		}
 		if resp.Diagnostics.HasError() {
 			return
@@ -575,23 +575,45 @@ func (r *applicationDeploymentResource) checkStartPrerequisites(data *Applicatio
 	return true, diags
 }
 
-// refuseClearingDeployment stops a plan that clears configs, a definition or a SQL script. A
-// configuration that leaves them out would stop the deployment.
-func refuseClearingDeployment(plan, state *ApplicationDeploymentResourceData, diags *diag.Diagnostics) {
+// clearingProblem is a value that a configuration leaves out while the deployment has it.
+type clearingProblem struct{ attribute, summary, detail string }
+
+// clearingDeploymentProblems lists the configs, definition or SQL script that the plan clears. A
+// configuration that leaves them out would remove them and stop the deployment.
+func clearingDeploymentProblems(plan, state *ApplicationDeploymentResourceData) []clearingProblem {
 	const howTo = "Set it. To delete the deployment, set it again or remove the resource block, then apply or destroy."
 	const configsHowTo = "Set it. Configuration from `terraform query` leaves it out, because it is sensitive. To delete the deployment, set it again or remove the resource block, then apply or destroy."
+	var problems []clearingProblem
 	if plan.Configs.IsNull() && len(state.Configs.Elements()) > 0 {
-		diags.AddAttributeError(path.Root("configs"), "Missing configs",
-			"configs is not set, but the deployment has configs. This apply would remove them and stop the deployment. "+
-				configsHowTo+" To remove all configs, set `configs = {}` (Platform Manager 16.0.0 or later).")
+		problems = append(problems, clearingProblem{"configs", "Missing configs",
+			"configs is not set, but the deployment has configs. This apply would remove them and stop the deployment. " +
+				configsHowTo + " To remove all configs, set `configs = {}` (Platform Manager 16.0.0 or later)."})
 	}
 	if plan.Definition.IsNull() && state.Definition.ValueString() != "" {
-		diags.AddAttributeError(path.Root("definition"), "Missing definition",
-			"definition is not set, but the deployment has a KSML definition. This apply would remove it. "+howTo)
+		problems = append(problems, clearingProblem{"definition", "Missing definition",
+			"definition is not set, but the deployment has a KSML definition. This apply would remove it. " + howTo})
 	}
 	if plan.SqlScript.IsNull() && state.SqlScript.ValueString() != "" {
-		diags.AddAttributeError(path.Root("sql_script"), "Missing sql_script",
-			"sql_script is not set, but the deployment has a SQL script. This apply would remove it. "+howTo)
+		problems = append(problems, clearingProblem{"sql_script", "Missing sql_script",
+			"sql_script is not set, but the deployment has a SQL script. This apply would remove it. " + howTo})
+	}
+	return problems
+}
+
+// warnClearingDeployment warns in the plan. It is not an error: ModifyPlan also runs for a -replace and
+// before a destroy, and both must work. refuseClearingDeployment in Update stops the change itself.
+func warnClearingDeployment(plan, state *ApplicationDeploymentResourceData, diags *diag.Diagnostics) {
+	for _, p := range clearingDeploymentProblems(plan, state) {
+		diags.AddAttributeWarning(path.Root(p.attribute), p.summary,
+			"Unless this plan replaces or destroys the deployment, the apply will fail. "+p.detail)
+	}
+}
+
+// refuseClearingDeployment stops an update that clears configs, a definition or a SQL script, before any
+// request: the deployment keeps them and keeps running.
+func refuseClearingDeployment(plan, state *ApplicationDeploymentResourceData, diags *diag.Diagnostics) {
+	for _, p := range clearingDeploymentProblems(plan, state) {
+		diags.AddAttributeError(path.Root(p.attribute), p.summary, p.detail)
 	}
 }
 
@@ -668,6 +690,10 @@ func (r *applicationDeploymentResource) Update(ctx context.Context, req resource
 	var stateData ApplicationDeploymentResourceData
 	resp.Diagnostics.Append(req.State.Get(ctx, &stateData)...)
 
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	refuseClearingDeployment(&planData, &stateData, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}

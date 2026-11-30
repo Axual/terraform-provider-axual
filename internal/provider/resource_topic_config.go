@@ -159,8 +159,8 @@ func (r *topicConfigResource) ModifyPlan(ctx context.Context, req resource.Modif
 		} else if plan.Environment.IsUnknown() {
 			warnParentMayChange(&resp.Diagnostics, "environment", "the topic config", "environment")
 		}
-		refuseRemovedSchemaVersion(&resp.Diagnostics, "key_schema_version", plan.KeySchemaVersion, state.KeySchemaVersion)
-		refuseRemovedSchemaVersion(&resp.Diagnostics, "value_schema_version", plan.ValueSchemaVersion, state.ValueSchemaVersion)
+		warnRemovedSchemaVersion(&resp.Diagnostics, "key_schema_version", plan.KeySchemaVersion, state.KeySchemaVersion)
+		warnRemovedSchemaVersion(&resp.Diagnostics, "value_schema_version", plan.ValueSchemaVersion, state.ValueSchemaVersion)
 	}
 	if r.provider.client == nil || resp.Diagnostics.HasError() {
 		return
@@ -188,16 +188,31 @@ func (r *topicConfigResource) ModifyPlan(ctx context.Context, req resource.Modif
 	}
 }
 
-// refuseRemovedSchemaVersion stops the plan when a schema version is removed from the configuration.
-// Platform Manager keeps the schema version, so the apply would end in "Provider produced inconsistent
-// result after apply".
+// removedSchemaVersionDetail says why a schema version cannot be removed from an existing topic config.
+const removedSchemaVersionDetail = "The topic uses a schema, and Platform Manager keeps the schema version of its topic config. Set `%s` " +
+	"to the schema version to use. To stop using a schema, replace the topic config (terraform apply -replace=<resource address>), " +
+	"or remove the topic config, change the topic, and create the topic config again."
+
+// warnRemovedSchemaVersion warns in the plan when a schema version is removed from the configuration. It is
+// a warning, not an error: ModifyPlan also runs for a -replace and before a destroy, and both work. Update
+// refuses the change itself (refuseRemovedSchemaVersion), so the apply does not end in "Provider produced
+// inconsistent result after apply".
+func warnRemovedSchemaVersion(diags *diag.Diagnostics, attribute string, planned, current types.String) {
+	if !planned.IsNull() || current.IsNull() {
+		return
+	}
+	diags.AddAttributeWarning(path.Root(attribute), fmt.Sprintf("%s cannot be removed", attribute),
+		"Unless this plan replaces the topic config, the apply will fail. "+fmt.Sprintf(removedSchemaVersionDetail, attribute))
+}
+
+// refuseRemovedSchemaVersion stops an update that removes a schema version: Platform Manager keeps it, so
+// the result would not match the plan. A replacement or a destroy does not call Update.
 func refuseRemovedSchemaVersion(diags *diag.Diagnostics, attribute string, planned, current types.String) {
 	if !planned.IsNull() || current.IsNull() {
 		return
 	}
 	diags.AddAttributeError(path.Root(attribute), fmt.Sprintf("%s cannot be removed", attribute),
-		fmt.Sprintf("The topic uses a schema, and Platform Manager keeps the schema version of its topic config. Set `%s` to the "+
-			"schema version to use. To stop using a schema, remove the topic config, change the topic, and create the topic config again.", attribute))
+		fmt.Sprintf(removedSchemaVersionDetail, attribute))
 }
 
 // flushPropertiesMajor and flushPropertiesMinor: Platform Manager 17.0.0 (16.1.0-SNAPSHOT builds) is the
@@ -340,6 +355,11 @@ func (r *topicConfigResource) Update(ctx context.Context, req resource.UpdateReq
 	diags = req.State.Get(ctx, &stateData)
 	resp.Diagnostics.Append(diags...)
 
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	refuseRemovedSchemaVersion(&resp.Diagnostics, "key_schema_version", data.KeySchemaVersion, stateData.KeySchemaVersion)
+	refuseRemovedSchemaVersion(&resp.Diagnostics, "value_schema_version", data.ValueSchemaVersion, stateData.ValueSchemaVersion)
 	if resp.Diagnostics.HasError() {
 		return
 	}

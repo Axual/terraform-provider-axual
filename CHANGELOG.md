@@ -12,7 +12,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 * An `axual_user` update sends the roles only when they change, so a user without TENANT_ADMIN can change their own user (AXPD-12883)
-* Removing `key_schema_version` or `value_schema_version` from an `axual_topic_config` fails in the plan, instead of "Provider produced inconsistent result after apply" (AXPD-12883)
+* Removing `key_schema_version` or `value_schema_version` from an `axual_topic_config` gives a plan warning and a clear error at apply, instead of "Provider produced inconsistent result after apply". A `-replace` of the topic config and `terraform destroy` still work (AXPD-12883)
 * A change of `topic_config` replaces `axual_topic_browse_permissions`; before, the permissions stayed on the old topic config (AXPD-12883)
 * `api = "APICURIO_V2"` on `axual_instance_cluster` fails in the plan; Platform Manager 17.0.0 refuses it (AXPD-12883)
 * Documentation fixes: the importing guide no longer removes roles and members, the user page warns that destroy deletes the user, the front page example works as a service account, and pages say which Platform Manager version a feature needs (AXPD-12883)
@@ -28,6 +28,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 * The `axual_instance` warning for `connect_enabled` and `flink_enabled` names the new `axual_tenant_settings` attributes. The docs no longer say to change tenant settings in the UI (AXPD-12468)
+* Leaving out `configs`, `definition` or `sql_script` of an `axual_application_deployment` that has them gives a plan warning, and the apply stops with `Missing configs` (or `definition`, `sql_script`) before it changes anything. Before, the plan stopped, which also blocked `terraform apply -replace` and `terraform destroy` (AXPD-12883)
 * The `axual_schema_version` data source warns when `owners` is set. It never filtered anything: the data source always reads the owner of the schema. Remove `owners` from the data source block (AXPD-9556)
 
 ## [3.3.0](https://github.com/Axual/terraform-provider-axual/releases/tag/v3.3.0) - 2026-11-24
