@@ -249,6 +249,19 @@ Before running acceptance tests:
    and `local.connect_cluster_sasl_name`. Both Connect clusters need the `http-sink` plugin
    (`io.axual.connect.plugins.http.HttpSinkConnector`, version `1.0.0`), which the tests deploy.
 
+   The following values are only needed by `internal/tests/ConnectClusterResource`, which registers its
+   own Kafka Connect clusters (`tf-test-kc-*`) on `connectClusterInstanceId` and
+   `connectClusterClusterId` with `axual_connect_cluster`. Platform Manager checks the Connect URL and
+   the Vault login before it saves, so the values must work from Platform Manager. The URL can be the
+   one of a Kafka Connect cluster that is registered already. The suite skips itself while any of
+   these is still a `YOUR_...` placeholder.
+   - `connectClusterRegisterUrl`: the Kafka Connect REST URL.
+   - `connectClusterVaultUrl`, `connectClusterVaultPath`: the Vault and the secrets engine path where
+     the connector secrets go.
+   - `connectClusterVaultRoleId`, `connectClusterVaultSecretId`: an AppRole that can log in to that
+     Vault. Treat the secret id as a secret.
+   - `connectClusterVaultApprolePath`: optional, the AppRole auth path. Default `approle`.
+
    The following values are only needed by the Cluster, Instance and Instance-Cluster tests
    (`internal/tests/ClusterResource`, `internal/tests/ClusterDataSource`,
    `internal/tests/InstanceResource`, `internal/tests/InstanceClusterResource` and

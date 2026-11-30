@@ -290,8 +290,9 @@ resource "axual_application_access_grant_decision" "logs_producer_approval" {
 ### axual_connect_cluster
 
 To define an `axual_connect_cluster` data source, provide `instance_id` and `cluster_id`, plus
-either the cluster's `id` or its `name`. A Kafka Connect cluster is registered by an administrator,
-not by Terraform, so this data source is the only way to reference one. Needs Platform Manager
+either the cluster's `id` or its `name`. Use it for a Kafka Connect cluster that another
+configuration or Self-Service registered; a Tenant Admin can register one with the
+[`axual_connect_cluster`](../resources/connect_cluster.md) resource. Needs Platform Manager
 16.0.0 or later:
 
 ```hcl

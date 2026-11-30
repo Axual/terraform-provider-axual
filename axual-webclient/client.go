@@ -1,6 +1,7 @@
 package webclient
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -94,9 +95,6 @@ func (c *Client) doRequestWithHeaders(req *http.Request) ([]byte, http.Header, e
 	if res.StatusCode == http.StatusNotFound {
 		return nil, nil, NotFoundError
 	}
-	if res.StatusCode == http.StatusUnprocessableEntity {
-		return nil, nil, UnprocessableEntityError
-	}
 	defer func() {
 		if closeErr := res.Body.Close(); closeErr != nil {
 			fmt.Printf("warning: failed to close response body: %v\n", closeErr)
@@ -107,6 +105,13 @@ func (c *Client) doRequestWithHeaders(req *http.Request) ([]byte, http.Header, e
 	if err != nil {
 		log.Printf("Error reading response body: %v", err)
 		return nil, nil, err
+	}
+	if res.StatusCode == http.StatusUnprocessableEntity {
+		// Keep the body: it says why, for example which check of a Kafka Connect cluster failed.
+		if len(bytes.TrimSpace(body)) == 0 {
+			return nil, nil, UnprocessableEntityError
+		}
+		return nil, nil, fmt.Errorf("%w: %s", UnprocessableEntityError, body)
 	}
 
 	if res.StatusCode != http.StatusOK &&
