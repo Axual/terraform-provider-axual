@@ -22,9 +22,47 @@ type ConnectClusterResponse struct {
 	// AuthMethod is the Kafka authentication a connector deployed to this cluster must use:
 	// "MTLS" or "SASL_SCRAM" (ConnectClusterAuthMethod). Not to be confused with
 	// ConnectApiAuthentication, which is how Platform Manager itself talks to the Connect REST API.
-	AuthMethod       string                          `json:"authMethod"`
-	LogViewerUrl     string                          `json:"logViewerUrl"`
-	AuthorizedGroups []ConnectClusterAuthorizedGroup `json:"authorizedGroups"`
+	AuthMethod           string                          `json:"authMethod"`
+	LogViewerUrl         string                          `json:"logViewerUrl"`
+	AuthorizedGroups     []ConnectClusterAuthorizedGroup `json:"authorizedGroups"`
+	ConnectApiTruststore string                          `json:"connectApiTruststore"`
+	VaultConfig          ConnectClusterVaultConfig       `json:"vaultConfig"`
+}
+
+// ConnectClusterVaultConfig is where the Connect workers read connector secrets. The AppRole
+// role id and secret id are never part of it.
+type ConnectClusterVaultConfig struct {
+	ConnectorVaultUrl         string `json:"connectorVaultUrl"`
+	ConnectorVaultPath        string `json:"connectorVaultPath"`
+	ConnectorVaultApprolePath string `json:"connectorVaultApprolePath"`
+	ConnectorVaultNamespace   string `json:"connectorVaultNamespace"`
+}
+
+// ConnectClusterCreateRequest is the body of POST .../kafka-connects. Optional fields are left out when
+// empty.
+type ConnectClusterCreateRequest struct {
+	Name                      string   `json:"name"`
+	Description               string   `json:"description,omitempty"`
+	ConnectUrl                string   `json:"connectUrl"`
+	ConnectApiAuthentication  string   `json:"connectApiAuthentication"`
+	ConnectApiUsername        string   `json:"connectApiUsername,omitempty"`
+	ConnectApiPassword        string   `json:"connectApiPassword,omitempty"`
+	ConnectApiTruststore      string   `json:"connectApiTruststore,omitempty"`
+	AuthMethod                string   `json:"authMethod"`
+	OwnerGroupId              string   `json:"ownerGroupId"`
+	ConnectorVaultUrl         string   `json:"connectorVaultUrl"`
+	ConnectorVaultPath        string   `json:"connectorVaultPath"`
+	ConnectorVaultApprolePath string   `json:"connectorVaultApprolePath,omitempty"`
+	ConnectorVaultNamespace   string   `json:"connectorVaultNamespace,omitempty"`
+	LogViewerUrl              string   `json:"logViewerUrl,omitempty"`
+	RoleId                    string   `json:"roleId"`
+	SecretId                  string   `json:"secretId"`
+	AuthorizedGroupIds        []string `json:"authorizedGroupIds,omitempty"`
+}
+
+// ConnectClusterCreateResponse is the part of the create answer the provider needs.
+type ConnectClusterCreateResponse struct {
+	Id string `json:"id"`
 }
 
 // ConnectClusterInlineResponse is one entry of the paged list response

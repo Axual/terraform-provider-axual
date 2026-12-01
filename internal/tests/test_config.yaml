@@ -67,6 +67,19 @@ connectClusterMtlsName: "YOUR_CONNECT_CLUSTER_MTLS_NAME"
 connectClusterSaslId: "YOUR_CONNECT_CLUSTER_SASL_ID"
 connectClusterSaslName: "YOUR_CONNECT_CLUSTER_SASL_NAME"
 
+# What TestConnectClusterResource registers with axual_connect_cluster, on the Instance-Cluster above: the
+# Kafka Connect REST URL and the Vault where connector secrets go, as Platform Manager reaches them, and
+# an AppRole that can log in there (the role id and a secret id). The URL can be the one of a cluster that
+# is registered already. The test registers and removes clusters named tf-test-kc-*: a removal deletes the
+# connector secrets under <path>/<tenant>/<instance>/<that name> only. connectClusterVaultApprolePath is
+# "approle" when missing. The test skips while any of these is still a YOUR_ placeholder.
+connectClusterRegisterUrl: "YOUR_CONNECT_CLUSTER_REGISTER_URL"
+connectClusterVaultUrl: "YOUR_CONNECT_CLUSTER_VAULT_URL"
+connectClusterVaultPath: "YOUR_CONNECT_CLUSTER_VAULT_PATH"
+connectClusterVaultRoleId: "YOUR_CONNECT_CLUSTER_VAULT_ROLE_ID"
+connectClusterVaultSecretId: "YOUR_CONNECT_CLUSTER_VAULT_SECRET_ID"
+# connectClusterVaultApprolePath: "approle"
+
 # A Kafka cluster that the Cluster, Instance and Instance-Cluster tests (ClusterResource,
 # ClusterDataSource, InstanceResource, InstanceClusterResource and TestListClustersAndInstances in
 # ListResources) register with Terraform: its bootstrap servers and PEM files of a client certificate

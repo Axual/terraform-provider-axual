@@ -174,6 +174,9 @@ in the Terraform state only.
   that already exist.
 - **Clusters**: Platform Manager never returns the broker private key or passwords, so add them to a
   generated `axual_cluster` before you apply it.
+- **Kafka Connect clusters**: Platform Manager never returns the Vault `role_id` and `secret_id` and
+  the Connect API `password`, so add them to a generated `axual_connect_cluster` before you apply it.
+  Needs Platform Manager 16.0.0 or later.
 - **Tenant settings**: the generated `axual_tenant_settings` sets every setting. Remove the ones that
   Terraform should not manage: a left-out setting keeps its value.
 - **Access grants**: revoked and cancelled grants are left out, unless the `status` filter asks for
@@ -198,6 +201,7 @@ in the Terraform state only.
 |---|---|
 | `axual_cluster` | `name` |
 | `axual_instance` | `name` |
+| `axual_connect_cluster` | `name`, `instance` |
 | `axual_tenant_settings` | none: it lists the tenant of the login |
 | `axual_group` | `name` |
 | `axual_user` | `email`, `role` |
@@ -233,12 +237,13 @@ in the Terraform state only.
 - When you set more than one filter, a resource must match all of them.
 
 `axual_flink_cluster` and `axual_instance_cluster` have no list resource: they need an instance and
-cluster ID.
+cluster ID. `axual_connect_cluster` has one: it reads every Instance-Cluster of the tenant.
 
 ## Importing a single resource by identity
 
 Every resource except `axual_flink_cluster` and `axual_instance_cluster` also accepts an `identity` in
-an `import` block, as an alternative to `id`:
+an `import` block, as an alternative to `id`. The identity of `axual_connect_cluster` has three
+attributes: `instance_id`, `cluster_id` and `id`.
 
 ```terraform
 import {

@@ -57,6 +57,17 @@ func listSpecs() []listSpec {
 			find:        findTenant,
 		},
 		{
+			typeName:    "axual_connect_cluster",
+			ownIdentity: true,
+			description: "Lists the Kafka Connect clusters registered on the Instance-Clusters of the tenant. Platform Manager never returns " +
+				"the Vault `role_id` and `secret_id` and the Connect API `password`, so add them to a generated `axual_connect_cluster` " +
+				"before you apply it. Needs Platform Manager 16.0.0 or later.",
+			newResource: NewConnectClusterResource,
+			filters: []listFilter{filterName,
+				{"instance", "Only Kafka Connect clusters of this Instance. Takes the Instance's ID, short name or exact name."}},
+			find: findConnectClusters,
+		},
+		{
 			typeName:    "axual_group",
 			attr:        "id",
 			description: "Lists groups in the tenant.",
@@ -425,6 +436,81 @@ func findTenant(_ context.Context, c *webclient.Client, _ map[string]string) ([]
 		return nil, err
 	}
 	return []listFound{{id: tenant.Uid, displayName: tenant.Name}}, nil
+}
+
+// findConnectClusters walks every Instance-Cluster of the tenant, since Kafka Connect clusters are listed
+// per Instance-Cluster. The id of each result is "instance_id/cluster_id/id", the import ID.
+func findConnectClusters(_ context.Context, c *webclient.Client, f map[string]string) ([]listFound, error) {
+	version, err := c.GetPlatformVersion()
+	if err != nil {
+		return nil, err
+	}
+	if !platformVersionAtLeast(version, connectClusterMajor, connectClusterMinor) {
+		return nil, fmt.Errorf("axual_connect_cluster needs Platform Manager %s or later. This Platform Manager is %s",
+			releaseName(connectClusterMajor, connectClusterMinor), version)
+	}
+	var instanceIds []string
+	if f["instance"] != "" {
+		id, err := resolveInstance(c, f["instance"])
+		if err != nil {
+			return nil, err
+		}
+		instanceIds = []string{id}
+	} else {
+		items, err := c.ListAll("instances", url.Values{})
+		if err != nil {
+			return nil, err
+		}
+		for _, it := range items {
+			instanceIds = append(instanceIds, it.String("uid"))
+		}
+	}
+	var out []listFound
+	for _, instanceId := range instanceIds {
+		instance, err := c.GetInstance(instanceId)
+		if err != nil {
+			return nil, err
+		}
+		for _, instanceCluster := range instance.InstanceClusters {
+			clusterId := instanceCluster.Cluster.Uid
+			items, err := c.ListAll(fmt.Sprintf("instances/%s/clusters/%s/kafka-connects", url.PathEscape(instanceId), url.PathEscape(clusterId)), url.Values{})
+			if err != nil {
+				return nil, err
+			}
+			for _, it := range items {
+				name := it.String("name")
+				if f["name"] != "" && !strings.Contains(strings.ToLower(name), strings.ToLower(f["name"])) {
+					continue
+				}
+				out = append(out, listFound{id: instanceId + "/" + clusterId + "/" + it.String("id"), displayName: name})
+			}
+		}
+	}
+	return out, nil
+}
+
+// resolveInstance takes an Instance's ID, short name or exact name.
+func resolveInstance(c *webclient.Client, v string) (string, error) {
+	if _, err := c.GetInstance(url.PathEscape(v)); err == nil {
+		return v, nil
+	} else if !notAnID(err) {
+		return "", err
+	}
+	if found, err := c.GetInstanceByShortName(v); err == nil && found.ShortName == v {
+		return found.Uid, nil
+	} else if err != nil && !errors.Is(err, webclient.NotFoundError) {
+		return "", err
+	}
+	return onlyExactMatch("instance", v, func() ([]keyedID, error) {
+		found, err := c.GetInstanceByName(v)
+		if errors.Is(err, webclient.NotFoundError) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		return []keyedID{{found.Name, found.Uid}}, nil
+	})
 }
 
 func findInstances(_ context.Context, c *webclient.Client, f map[string]string) ([]listFound, error) {

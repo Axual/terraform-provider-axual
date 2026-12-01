@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 ### Added
+* `axual_connect_cluster` resource: register, change and remove a Kafka Connect cluster on an Instance-Cluster (Tenant Admin, Platform Manager 16.0.0 or later). Import by `instance_id/cluster_id/id` or by name, and `terraform query` with `list "axual_connect_cluster"`. The Vault `role_id` and `secret_id` and the Connect API `password` are sensitive and never read back (AXPD-12854)
 * `axual_tenant_settings` resource and `axual_tenant` data source: manage the settings of the tenant of the login, such as login methods, group management and the Connect, KSML and Flink switches (Platform Manager 17.0.0 or later). Only the settings in the configuration are managed, and destroy changes nothing (AXPD-12468)
 * A plan warning for a change that Platform Manager refuses in place: the credential `application`, `environment` and `target`, the topic config `topic`, `environment` and `partitions`, any `axual_schema_version` field, and the `name`, types and schemas of a topic that has topic configs. The provider does not replace these by itself (AXPD-12883)
 * `properties` of `axual_topic_config` accepts every key Platform Manager accepts; `flush.messages` and `flush.ms` need Platform Manager 17.0.0 or later (AXPD-12883)
@@ -11,6 +12,7 @@ All notable changes to this project will be documented in this file.
 * `managers` on the `axual_group` data source, and `viewers` on the `axual_topic`, `axual_application` and `axual_environment` data sources, so a data source shows the same lists as its resource. An empty list is `[]`, not null (AXPD-9556)
 
 ### Fixed
+* A `422` answer of Platform Manager now shows its message, for example why a Kafka Connect cluster was refused. Before, the error said only `unprocessable entity` (AXPD-12854)
 * An `axual_user` update sends the roles only when they change, so a user without TENANT_ADMIN can change their own user (AXPD-12883)
 * Removing `key_schema_version` or `value_schema_version` from an `axual_topic_config` gives a plan warning and a clear error at apply, instead of "Provider produced inconsistent result after apply". A `-replace` of the topic config and `terraform destroy` still work (AXPD-12883)
 * A change of `topic_config` replaces `axual_topic_browse_permissions`; before, the permissions stayed on the old topic config (AXPD-12883)

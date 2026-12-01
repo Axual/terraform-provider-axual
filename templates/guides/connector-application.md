@@ -194,7 +194,9 @@ A KC connector needs Platform Manager 16.0.0 or later, and it only works with `a
 and an `axual_application_deployment_state`.
 
 Look up the registered Kafka Connect cluster with the [`axual_connect_cluster`](../data-sources/connect_cluster.md)
-data source. Its `auth_method` decides the authentication:
+data source, or register it in the same configuration with the
+[`axual_connect_cluster`](../resources/connect_cluster.md) resource (Tenant Admin) and use
+`axual_connect_cluster.<name>.id` as `target_id`. Its `auth_method` decides the authentication:
 
 - `MTLS`: an `axual_application_principal` with a certificate (KC+TLS). Because the deployment and
   its target exist first, Platform Manager writes the private key straight to the Kafka Connect

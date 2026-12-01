@@ -72,6 +72,14 @@ type ProviderConfig struct {
 	ConnectClusterMtlsName   string `yaml:"connectClusterMtlsName"`
 	ConnectClusterSaslId     string `yaml:"connectClusterSaslId"`
 	ConnectClusterSaslName   string `yaml:"connectClusterSaslName"`
+	// What TestConnectClusterResource registers with axual_connect_cluster, on connectClusterInstanceId and
+	// connectClusterClusterId: a Kafka Connect REST URL and a Vault AppRole that Platform Manager can reach.
+	ConnectClusterRegisterUrl  string `yaml:"connectClusterRegisterUrl"`
+	ConnectClusterVaultUrl     string `yaml:"connectClusterVaultUrl"`
+	ConnectClusterVaultPath    string `yaml:"connectClusterVaultPath"`
+	ConnectClusterVaultRoleId  string `yaml:"connectClusterVaultRoleId"`
+	ConnectClusterVaultSecret  string `yaml:"connectClusterVaultSecretId"`
+	ConnectClusterVaultApprole string `yaml:"connectClusterVaultApprolePath"`
 	// The Kafka cluster and schema registry the Cluster and Instance tests use (see DEVELOPERS.md).
 	KafkaBootstrapServers      string `yaml:"kafkaBootstrapServers"`
 	KafkaClientCertificateFile string `yaml:"kafkaClientCertificateFile"`
@@ -99,6 +107,9 @@ func LoadProviderConfig() (ProviderConfig, error) {
 	}
 	if config.Realm == "" {
 		config.Realm = "axual"
+	}
+	if config.ConnectClusterVaultApprole == "" {
+		config.ConnectClusterVaultApprole = "approle"
 	}
 	if config.VervericaWorkspace == "" {
 		config.VervericaWorkspace = "defaultworkspace"
@@ -176,10 +187,8 @@ func hasKsmlRuntimes(t *testing.T) bool {
 	}
 }
 
-// SkipWithoutConnectCluster skips a Kafka Connect test unless test_config.yaml names two already
-// registered Kafka Connect clusters (one MTLS, one SASL_SCRAM). Unlike a Flink Cluster, these are
-// never created by this suite - registering one is an administrator action outside Terraform - so
-// the committed placeholders always skip rather than fail for a developer whose stack has none.
+// SkipWithoutConnectCluster skips a Kafka Connect test unless test_config.yaml names two
+// registered Kafka Connect clusters (one MTLS, one SASL_SCRAM).
 func SkipWithoutConnectCluster(t *testing.T, config ProviderConfig) {
 	t.Helper()
 	for _, field := range []struct{ key, value string }{
@@ -532,6 +541,50 @@ func GetConnectProvider() string {
 	  connect_cluster_mtls_name = "` + config.ConnectClusterMtlsName + `"
 	  connect_cluster_sasl_id = "` + config.ConnectClusterSaslId + `"
 	  connect_cluster_sasl_name = "` + config.ConnectClusterSaslName + `"
+	}
+	`
+}
+
+// SkipWithoutConnectClusterRegistration skips a test that registers a Kafka Connect cluster unless
+// test_config.yaml has the Connect URL and the Vault AppRole for it. Before Platform Manager 16.0.0 it
+// always skips: there are no Kafka Connect clusters.
+func SkipWithoutConnectClusterRegistration(t *testing.T, config ProviderConfig) {
+	t.Helper()
+	skipBefore(t, config, 16, 0, "Kafka Connect clusters")
+	for _, field := range []struct{ key, value string }{
+		{"connectClusterInstanceId", config.ConnectClusterInstanceId},
+		{"connectClusterClusterId", config.ConnectClusterClusterId},
+		{"connectClusterRegisterUrl", config.ConnectClusterRegisterUrl},
+		{"connectClusterVaultUrl", config.ConnectClusterVaultUrl},
+		{"connectClusterVaultPath", config.ConnectClusterVaultPath},
+		{"connectClusterVaultRoleId", config.ConnectClusterVaultRoleId},
+		{"connectClusterVaultSecretId", config.ConnectClusterVaultSecret},
+	} {
+		if missing(field.value) {
+			SkipForMissingConfig(t, config, "%s is not set in test_config.yaml, so no Kafka Connect cluster can be registered", field.key)
+		}
+	}
+}
+
+// GetConnectRegisterProvider returns GetProvider() plus the locals of the axual_connect_cluster fixtures.
+// Only the tests that register a Kafka Connect cluster call it, so the AppRole secret id is not written
+// into the HCL of other suites.
+func GetConnectRegisterProvider() string {
+	config, err := LoadProviderConfig()
+	if err != nil {
+		log.Panicf("Error loading provider configuration: %s", err)
+	}
+
+	return GetProvider() + `
+	locals {
+	  connect_cluster_instance_id = "` + config.ConnectClusterInstanceId + `"
+	  connect_cluster_cluster_id  = "` + config.ConnectClusterClusterId + `"
+	  connect_url                 = "` + config.ConnectClusterRegisterUrl + `"
+	  vault_url                   = "` + config.ConnectClusterVaultUrl + `"
+	  vault_path                  = "` + config.ConnectClusterVaultPath + `"
+	  vault_approle_path          = "` + config.ConnectClusterVaultApprole + `"
+	  vault_role_id               = "` + config.ConnectClusterVaultRoleId + `"
+	  vault_secret_id             = "` + config.ConnectClusterVaultSecret + `"
 	}
 	`
 }
