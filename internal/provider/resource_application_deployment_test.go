@@ -374,8 +374,7 @@ func TestIsConnectTargetChange(t *testing.T) {
 	}
 }
 
-// A KSML deployment is created on the KSML runtime named by `target_id`. Without it the key is left
-// out, and the Platform Manager decides.
+// A KSML deployment is created on the KSML runtime named by `target_id`. Without it the key is left out.
 func TestCreateRequestSendsTheTargetOfAKsmlDeployment(t *testing.T) {
 	tests := map[string]struct {
 		target     types.String

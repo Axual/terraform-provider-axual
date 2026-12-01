@@ -291,7 +291,8 @@ func TestKsmlRuntimeReadRefusesAnotherInstanceOrCluster(t *testing.T) {
 	}
 }
 
-// /runtimes/{id} also answers for the runtimes of other types, which an axual_ksml_runtime must not take over.
+// /runtimes/{id} can answer for runtimes of other types in a later Platform Manager. An axual_ksml_runtime
+// must not take one over.
 func TestKsmlRuntimeReadRefusesARuntimeOfAnotherType(t *testing.T) {
 	for runtimeType, refused := range map[string]bool{"KSML": false, "ksml": false, "FLINK": true, "CONNECT": true} {
 		t.Run(runtimeType, func(t *testing.T) {

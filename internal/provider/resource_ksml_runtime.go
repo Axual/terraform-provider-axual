@@ -212,7 +212,7 @@ func (r *ksmlRuntimeResource) Read(ctx context.Context, req resource.ReadRequest
 		return
 	}
 
-	// /runtimes/{id} answers for a runtime of any type.
+	// /runtimes/{id} can answer for runtimes of other types in a later Platform Manager.
 	if !strings.EqualFold(ksmlRuntime.Type, webclient.KsmlRuntimeType) {
 		resp.Diagnostics.AddError(
 			"Runtime is not a KSML runtime",

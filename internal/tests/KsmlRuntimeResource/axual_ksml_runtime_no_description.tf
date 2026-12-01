@@ -1,6 +1,5 @@
-# `description` and `schema_registries` are left out: the PATCH has to carry an explicit null for
-# each to clear what is stored, or the API keeps it and the apply fails with
-# "Provider produced inconsistent result after apply".
+# `description` and `schema_registries` are left out: the PATCH clears them with a null description
+# and an empty list.
 resource "axual_ksml_runtime" "tf_test_ksml_runtime" {
   instance_id = data.axual_instance.test_instance.id
   cluster_id  = local.cluster_id

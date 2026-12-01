@@ -18,8 +18,8 @@ func schemaRegistryObjectType() attr.TypeWithAttributeTypes {
 	}}
 }
 
-// schemaRegistriesForRequest returns nil when the attribute has no value. The request sends that as
-// an explicit null: an omitted key leaves the stored list in place, so this is what clears it.
+// schemaRegistriesForRequest returns nil when the attribute has no value: axual_flink_cluster sends that
+// as an explicit null, axual_ksml_runtime as an empty list. An omitted key leaves the stored list in place.
 func schemaRegistriesForRequest(list types.List) *[]webclient.SchemaRegistryConfig {
 	if list.IsNull() || list.IsUnknown() {
 		return nil
