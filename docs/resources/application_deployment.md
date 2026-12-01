@@ -14,7 +14,6 @@ An Application Deployment stores the configuration an Application runs with on a
 - Deleting the `axual_application_deployment` resource automatically stops the application (if it is running) before removing it.
 - For more information about connector applications in Axual, refer to the documentation: [Managing Connector Applications](https://docs.axual.io/axual/2026.3/self-service/applications/connect/managing-connector-applications.html).
 - Currently, a data source for `axual_application_deployment` is not supported.
-- From Platform Manager 17.0.0, a **Ksml** deployment needs `target_id`: a KSML runtime that the owner group of the application may use (a Tenant Admin allows groups on a runtime). Without it, Platform Manager answers "A `targetId` referring to a KSML runtime must be provided". `GET /applications/{id}/deployment-targets?environmentId={id}` lists the runtimes; `eligible = false` means the group may not use it. Existing KSML deployments get the runtime of their instance on the upgrade, and changing `target_id` moves the application to another runtime.
 - A deployment that was started blocks a new `short_name` of its application. See "Changing `short_name`" in [`axual_application`](application.md).
 
 ### Prerequisite: active Application Principal (Connector only, `autostart = true`)
@@ -43,8 +42,8 @@ A **Connector** deployment whose `target_id` names a registered Kafka Connect cl
 On a Platform Manager with KSML runtimes (see [Platform Manager version](#platform-manager-version)), a `Ksml` deployment runs on an [`axual_ksml_runtime`](ksml_runtime.md):
 
 - A new deployment needs a `target_id` naming an `axual_ksml_runtime` of the environment's instance. Without it, Platform Manager refuses the deployment with "A `targetId` referring to a KSML runtime must be provided".
-- The owner Group of the application must be in the `authorized_groups` of that KSML runtime, or Platform Manager refuses to create, update or start the deployment with `403 Forbidden`.
-- A deployment that existed before Platform Manager had KSML runtimes keeps working without `target_id` in the configuration: Platform Manager assigned it the KSML runtime of its instance when it was upgraded, and the plan shows no change. A deployment whose instance had no KSML Provisioner at the upgrade was left without a KSML runtime: set its `target_id` before it can be updated or started.
+- The owner Group of the application must be in the `authorized_groups` of that KSML runtime, or Platform Manager refuses to create, update or start the deployment with `403 Forbidden`. `GET /applications/{id}/deployment-targets?environmentId={id}` lists the KSML runtimes; `eligible = false` means the Group may not use it.
+- A deployment that existed before Platform Manager had KSML runtimes gets the KSML runtime of its instance in the upgrade. Without `target_id` in the configuration, the plan shows no change. A `target_id` set before the upgrade that is not that KSML runtime is replaced: set it to the new KSML runtime or remove it. A deployment whose instance had no KSML Provisioner gets no KSML runtime: set `target_id` before you change or start it.
 
 ### Prerequisites: FLINK_SQL
 
