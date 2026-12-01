@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
-	"github.com/hashicorp/terraform-plugin-framework-validators/mapvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -171,10 +170,7 @@ func (r *applicationDeploymentResource) Schema(ctx context.Context, req resource
 				WriteOnly:   true,
 				Sensitive:   true,
 				ElementType: types.StringType,
-				Validators: []validator.Map{
-					mapvalidator.KeysAre(stringvalidator.RegexMatches(secretConfigKeyPattern, "must not be empty or contain ':', '{', '}', '$' or whitespace")),
-					mapvalidator.ValueStringsAre(stringvalidator.LengthAtLeast(1), stringvalidator.NoneOf(secretConfigMask)),
-				},
+				Validators:  []validator.Map{secretConfigsValidator{}},
 			},
 			"secret_configs_wo_version": schema.Int64Attribute{
 				MarkdownDescription: "Change this number to send the values of `secret_configs_wo` again, for example after rotating a secret. Without a change, Platform Manager keeps the stored values.",

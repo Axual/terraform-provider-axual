@@ -302,6 +302,17 @@ func TestSecretConfigsValidators(t *testing.T) {
 				resp := &validator.MapResponse{}
 				v.ValidateMap(ctx, validator.MapRequest{Path: path.Root("secret_configs_wo"), Config: config, ConfigValue: value}, resp)
 				failed = failed || resp.Diagnostics.HasError()
+				for _, d := range resp.Diagnostics {
+					// Terraform would print the secret_configs_wo source line, which can hold secrets.
+					if _, withPath := d.(diag.DiagnosticWithPath); withPath {
+						t.Errorf("diagnostic %v points at an attribute", d)
+					}
+					for _, secret := range tt.secrets {
+						if len(secret) > 1 && secret != secretConfigMask && strings.Contains(d.Detail(), secret) {
+							t.Errorf("diagnostic %v shows a secret value", d)
+						}
+					}
+				}
 			}
 			if failed != tt.wantErr {
 				t.Errorf("validation failed = %v, want %v", failed, tt.wantErr)

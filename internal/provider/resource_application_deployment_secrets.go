@@ -10,9 +10,48 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
+
+// secretConfigsValidator checks the keys and values of `secret_configs_wo`. Its errors name the key,
+// never the value, and no attribute: Terraform prints the source line of the attribute an error points
+// at, and the `secret_configs_wo` line can hold the other secrets written in the configuration.
+type secretConfigsValidator struct{}
+
+func (v secretConfigsValidator) Description(_ context.Context) string {
+	return "keys must not be empty or contain ':', '{', '}', '$' or whitespace; values must not be empty or " + secretConfigMask
+}
+
+func (v secretConfigsValidator) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+
+func (v secretConfigsValidator) ValidateMap(_ context.Context, req validator.MapRequest, resp *validator.MapResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	elements := req.ConfigValue.Elements()
+	for _, key := range slices.Sorted(maps.Keys(elements)) {
+		if !secretConfigKeyPattern.MatchString(key) {
+			resp.Diagnostics.AddError("Invalid secret config key",
+				fmt.Sprintf("The key %q in `secret_configs_wo` must not be empty or contain ':', '{', '}', '$' or whitespace.", key))
+		}
+		value, ok := elements[key].(types.String)
+		if !ok || value.IsNull() || value.IsUnknown() {
+			continue
+		}
+		switch value.ValueString() {
+		case "":
+			resp.Diagnostics.AddError("Invalid secret config value",
+				fmt.Sprintf("The value of %q in `secret_configs_wo` is empty.", key))
+		case secretConfigMask:
+			resp.Diagnostics.AddError("Invalid secret config value",
+				fmt.Sprintf("The value of %q in `secret_configs_wo` is %q, the mask Platform Manager reads back for a secret. Set the secret itself.", key, secretConfigMask))
+		}
+	}
+}
 
 // configuredSecretConfigs reads the write-only `secret_configs_wo` from the configuration; the plan
 // and the state never hold it. It returns nil when the map is not set.
