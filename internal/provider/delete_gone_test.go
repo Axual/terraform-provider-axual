@@ -351,3 +351,34 @@ func TestKsmlRuntimeReadDropsAGoneRuntime(t *testing.T) {
 		t.Errorf("read = %v, state null = %t; expected the runtime removed from the state", resp.Diagnostics, resp.State.Raw.IsNull())
 	}
 }
+
+// /runtimes answers 404 for a KSML runtime that is gone. A 400 that other resources take as gone is an
+// error here: the runtime stays in the state, and a destroy fails.
+func TestKsmlRuntimeTakesOnlyA404AsGone(t *testing.T) {
+	for _, answer := range []string{"Instance not found", "Cluster not found"} {
+		r := &ksmlRuntimeResource{provider: AxualProvider{client: fakePM(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"detail":"` + answer + `"}`))
+		})}}
+		data := &KsmlRuntimeResourceData{
+			Id: types.StringValue("r1"), InstanceId: types.StringValue("i1"), ClusterId: types.StringValue("c1"),
+			SchemaRegistries: types.ListNull(schemaRegistryObjectType()),
+			AuthorizedGroups: types.SetNull(types.StringType),
+		}
+		t.Run("read: "+answer, func(t *testing.T) {
+			state := stateFor(t, r, data)
+			resp := resource.ReadResponse{State: state}
+
+			r.Read(context.Background(), resource.ReadRequest{State: state}, &resp)
+
+			if !resp.Diagnostics.HasError() || resp.State.Raw.IsNull() {
+				t.Errorf("read = %v, state null = %t; expected an error and the runtime kept in the state", resp.Diagnostics, resp.State.Raw.IsNull())
+			}
+		})
+		t.Run("delete: "+answer, func(t *testing.T) {
+			if resp := deleteResource(t, r, data); !resp.Diagnostics.HasError() {
+				t.Error("delete reported no error, expected one")
+			}
+		})
+	}
+}

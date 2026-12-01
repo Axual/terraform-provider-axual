@@ -3,6 +3,7 @@ package provider
 import (
 	webclient "axual-webclient"
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -202,7 +203,7 @@ func (r *ksmlRuntimeResource) Read(ctx context.Context, req resource.ReadRequest
 
 	ksmlRuntime, err := r.provider.client.GetKsmlRuntime(data.Id.ValueString())
 	if err != nil {
-		if isGone(err) {
+		if errors.Is(err, webclient.NotFoundError) {
 			tflog.Warn(ctx, fmt.Sprintf("KSML runtime not found. Id: %s", data.Id.ValueString()))
 			resp.State.RemoveResource(ctx)
 		} else {
@@ -272,8 +273,8 @@ func (r *ksmlRuntimeResource) Delete(ctx context.Context, req resource.DeleteReq
 		return
 	}
 
-	err := ignoreGone(r.provider.client.DeleteKsmlRuntime(data.Id.ValueString()))
-	if err != nil {
+	err := r.provider.client.DeleteKsmlRuntime(data.Id.ValueString())
+	if err != nil && !errors.Is(err, webclient.NotFoundError) {
 		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to delete KSML runtime, got error: %s", err))
 		return
 	}
