@@ -2,9 +2,7 @@ resource "axual_group" "kc_deployers" {
   name          = "tf-test-kc-deployers"
   phone_number  = "+6112356789"
   email_address = "tf-test-kc@axual.com"
-  # The owner group needs a member: Platform Manager 16.0.x and 17.0.0 answer 403 when a Kafka Connect
-  # cluster's groups have no members (AXPD-12888).
-  members = [data.axual_user.test_user.id]
+  members       = [data.axual_user.test_user.id]
 }
 
 resource "axual_connect_cluster" "kc" {

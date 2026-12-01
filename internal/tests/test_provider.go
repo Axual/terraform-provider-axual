@@ -187,10 +187,8 @@ func hasKsmlRuntimes(t *testing.T) bool {
 	}
 }
 
-// SkipWithoutConnectCluster skips a Kafka Connect test unless test_config.yaml names two already
-// registered Kafka Connect clusters (one MTLS, one SASL_SCRAM). Unlike a Flink Cluster, these are
-// never created by this suite - registering one is an administrator action outside Terraform - so
-// the committed placeholders always skip rather than fail for a developer whose stack has none.
+// SkipWithoutConnectCluster skips a Kafka Connect test unless test_config.yaml names two
+// registered Kafka Connect clusters (one MTLS, one SASL_SCRAM).
 func SkipWithoutConnectCluster(t *testing.T, config ProviderConfig) {
 	t.Helper()
 	for _, field := range []struct{ key, value string }{

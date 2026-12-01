@@ -33,9 +33,11 @@ const (
 	connectClusterNameMaxLength        = 255
 	connectClusterDescriptionMaxLength = 255
 	connectClusterUrlMaxLength         = 255
-	connectApiNoAuth                   = "NO_AUTH"
-	connectApiBasicAuth                = "BASIC_AUTH"
-	connectVaultDefaultApprolePath     = "approle"
+	// The other text columns of the connect_cluster table are VARCHAR(255) too, with no check in the request.
+	connectClusterFieldMaxLength   = 255
+	connectApiNoAuth               = "NO_AUTH"
+	connectApiBasicAuth            = "BASIC_AUTH"
+	connectVaultDefaultApprolePath = "approle"
 )
 
 // The Kafka Connect cluster API is in Platform Manager 16.0.0 and later.
@@ -43,6 +45,9 @@ const connectClusterMajor, connectClusterMinor = 16, 0
 
 var connectClusterNamePattern = regexp.MustCompile(`^[a-z0-9-]+$`)
 var httpUrlPattern = regexp.MustCompile(`^https?://\S+$`)
+
+// Platform Manager returns the Vault path without a leading or trailing "/".
+var vaultPathPattern = regexp.MustCompile(`^[^/](.*[^/])?$`)
 
 var _ resource.Resource = &connectClusterResource{}
 var _ resource.ResourceWithImportState = &connectClusterResource{}
@@ -212,8 +217,9 @@ func (r *connectClusterResource) Schema(_ context.Context, _ resource.SchemaRequ
 						Validators:          []validator.String{stringvalidator.OneOf(connectApiNoAuth, connectApiBasicAuth)},
 					},
 					"username": schema.StringAttribute{
-						MarkdownDescription: "The user name for `BASIC_AUTH`.",
+						MarkdownDescription: "The user name for `BASIC_AUTH`. At most 255 characters.",
 						Optional:            true,
+						Validators:          []validator.String{stringvalidator.LengthAtMost(connectClusterFieldMaxLength)},
 					},
 					"password": schema.StringAttribute{
 						MarkdownDescription: "The password for `BASIC_AUTH`. Platform Manager stores it in Vault and never returns it.",
@@ -232,26 +238,29 @@ func (r *connectClusterResource) Schema(_ context.Context, _ resource.SchemaRequ
 				Required: true,
 				Attributes: map[string]schema.Attribute{
 					"url": schema.StringAttribute{
-						MarkdownDescription: "The URL of the Vault, for example `https://vault.example.com:8200`.",
+						MarkdownDescription: "The URL of the Vault, for example `https://vault.example.com:8200`. At most 255 characters.",
 						Required:            true,
-						Validators:          []validator.String{stringvalidator.RegexMatches(httpUrlPattern, "must be an http or https URL")},
+						Validators:          urlValidators,
 					},
 					"path": schema.StringAttribute{
-						MarkdownDescription: "The path where Platform Manager writes the connector secrets of this cluster, for example `kafka-connect`. It is a path inside the KV version 2 secrets engine that the Platform Manager operator configured (for example `connector-auth`), not a secrets engine of its own.",
+						MarkdownDescription: "The path where Platform Manager writes the connector secrets of this cluster, for example `kafka-connect`. It is a path inside the KV version 2 secrets engine that the Platform Manager operator configured (for example `connector-auth`), not a secrets engine of its own. At most 255 characters, with no `/` at the start or the end.",
 						Required:            true,
-						Validators:          []validator.String{stringvalidator.LengthAtLeast(1)},
+						Validators: []validator.String{
+							stringvalidator.LengthBetween(1, connectClusterFieldMaxLength),
+							stringvalidator.RegexMatches(vaultPathPattern, "must not start or end with /"),
+						},
 					},
 					"approle_path": schema.StringAttribute{
-						MarkdownDescription: "The path where the AppRole auth method is enabled. Default `approle`.",
+						MarkdownDescription: "The path where the AppRole auth method is enabled. Default `approle`. At most 255 characters.",
 						Optional:            true,
 						Computed:            true,
 						Default:             stringdefault.StaticString(connectVaultDefaultApprolePath),
-						Validators:          []validator.String{stringvalidator.LengthAtLeast(1)},
+						Validators:          []validator.String{stringvalidator.LengthBetween(1, connectClusterFieldMaxLength)},
 					},
 					"namespace": schema.StringAttribute{
-						MarkdownDescription: "The Vault namespace, for Vault Enterprise or HCP Vault.",
+						MarkdownDescription: "The Vault namespace, for Vault Enterprise or HCP Vault. At most 255 characters.",
 						Optional:            true,
-						Validators:          []validator.String{stringvalidator.LengthAtLeast(1)},
+						Validators:          []validator.String{stringvalidator.LengthBetween(1, connectClusterFieldMaxLength)},
 					},
 					"role_id": schema.StringAttribute{
 						MarkdownDescription: "The role id of the AppRole. Platform Manager never returns it. A change is sent together with `secret_id`.",

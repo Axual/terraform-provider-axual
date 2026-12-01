@@ -115,6 +115,12 @@ func TestConnectClusterResource(t *testing.T) {
 				ExpectError: regexp.MustCompile("Missing password"),
 			},
 			{
+				// Platform Manager returns the Vault path without the "/", which would give an inconsistent result.
+				Config:      provider + GetFile("axual_connect_cluster_vault_path_slash.tf"),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile("must not start or end with /"),
+			},
+			{
 				// The test framework also checks that the next plan is empty.
 				Config: provider + GetFile("axual_connect_cluster_initial.tf"),
 				Check: resource.ComposeTestCheckFunc(
@@ -154,6 +160,28 @@ func TestConnectClusterResource(t *testing.T) {
 					resource.TestCheckResourceAttr(kc, "auth_method", "MTLS"),
 					resource.TestCheckResourceAttr(kc, "authorized_group_ids.#", "0"),
 					resource.TestCheckResourceAttrPair(kc, "owner_group_id", "axual_group.kc_deployers", "id"),
+				),
+			},
+			{
+				// The test worker has no REST login, so it accepts any user name and password.
+				Config: provider + GetFile("axual_connect_cluster_basic_auth.tf"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(kc, plancheck.ResourceActionUpdate)},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(kc, "connect_api.authentication", "BASIC_AUTH"),
+					resource.TestCheckResourceAttr(kc, "connect_api.username", "tf-test-user"),
+				),
+			},
+			{
+				// Without connect_api the default NO_AUTH applies again, and Platform Manager clears the user name.
+				Config: provider + GetFile("axual_connect_cluster_cleared.tf"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(kc, plancheck.ResourceActionUpdate)},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(kc, "connect_api.authentication", "NO_AUTH"),
+					resource.TestCheckNoResourceAttr(kc, "connect_api.username"),
 				),
 			},
 			{

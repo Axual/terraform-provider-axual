@@ -363,3 +363,20 @@ func TestFindConnectClustersNeedsPlatformManager16(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestVaultPathPattern(t *testing.T) {
+	for path, valid := range map[string]bool{
+		"kafka-connect":    true,
+		"a":                true,
+		"axual/dta/alpha":  true,
+		"/kafka-connect":   false,
+		"kafka-connect/":   false,
+		"/":                false,
+		"//kafka-connect":  false,
+		"axual/dta/alpha/": false,
+	} {
+		if got := vaultPathPattern.MatchString(path); got != valid {
+			t.Errorf("%q: match = %v, expected %v", path, got, valid)
+		}
+	}
+}
