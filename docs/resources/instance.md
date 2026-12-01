@@ -4,11 +4,11 @@ An Instance is a group of one or more Clusters that get the same topics and ACLs
 
 ## Usage
 - `clusters` lists the Clusters of the Instance (at least one). Topics and ACLs of an environment mapped to the Instance are created on every one of them.
-- Removing a Cluster from `clusters` also removes its schema registry configuration. Platform Manager refuses it while a Kafka Connect cluster, a Flink cluster or a KSML runtime is registered on that Instance-Cluster.
+- Removing a Cluster from `clusters` also removes its schema registry configuration. Platform Manager refuses it while a Kafka Connect cluster, a Flink cluster or (Platform Manager 17.0.0 or later) a KSML runtime is registered on that Instance-Cluster.
 - `granular_browse_permission` turns on per-topic browse permissions; manage them with `axual_topic_browse_permissions`.
 - `authentication_methods` must be methods the tenant supports. Platform Manager enables `MUTUAL_TLS` when it is not set, and refuses removing a method that is in use.
 - Leaving out `ca_certificates`, `authentication_methods` or `properties` keeps what the Instance has. `properties = {}` removes all properties. `ca_certificates = []` removes all CA certificates. Platform Manager refuses that with "SSL enabled, but CA was not uploaded." while `MUTUAL_TLS` is enabled and a Cluster of the Instance has `ssl_auth_mode = "fullChainCertificate"`.
-- An Instance can only be deleted when no environment, Kafka Connect cluster, Flink cluster, KSML runtime or connector deployment uses it.
+- An Instance can only be deleted when no environment, Kafka Connect cluster, Flink cluster, KSML runtime (Platform Manager 17.0.0 or later) or legacy Axual Connect connector deployment uses it.
 - The `axual_instance` data source looks up an existing Instance.
 
 ## Prerequisites
@@ -16,7 +16,8 @@ An Instance is a group of one or more Clusters that get the same topics and ACLs
 
 ## Platform Manager version
 - Platform Manager 15.0.9 or later. `flink_enabled = true`, and `connect_enabled = true` without `connect_urls`, need Platform Manager 16.0.0 or later; with an older one, the plan fails.
-- Newer Platform Manager versions switch Connect and Flink on for the whole tenant, with the tenant settings `connectRuntimeEnabled` and `flinkRuntimeEnabled`, which this provider does not manage. There `connect_enabled` and `flink_enabled` change nothing: the value is kept only in the Terraform state, and `true` gives a warning on every plan.
+- Platform Manager 17.0.0 and later switch Connect and Flink on for the whole tenant, with `connect_runtime_enabled` and `flink_runtime_enabled` of `axual_tenant_settings`. There `connect_enabled` and `flink_enabled` change nothing: the value is kept only in the Terraform state, and `true` gives a warning on every plan.
+- Each method in `authentication_methods` must be on for the tenant first. Set it in `authentication_methods` of `axual_tenant_settings`, and add `depends_on = [axual_tenant_settings.<name>]` to the Instance so one apply does both in the right order.
 - Platform Manager refuses a change of `short_name` while the Instance has environments. Platform Manager does not move the schema registry secrets of the Instance-Clusters when `short_name` changes: 15.0.x and 16.0.x lose the whole schema registry, newer versions its password and private key. The next plan shows it, and the next `terraform apply` configures it again from `axual_instance_cluster`.
 - On Platform Manager 15.0.x, adding or removing a Cluster resets `oauth_enabled` of the schema registry of the other Clusters of the Instance. The next `terraform apply` sets it again from `axual_instance_cluster`.
 
@@ -28,7 +29,7 @@ An Instance is a group of one or more Clusters that get the same topics and ACLs
 
 ### Required
 
-- `clusters` (Set of String) IDs of the Clusters in the Instance, at least one. Removing a Cluster deletes its schema registry configuration; Platform Manager refuses it while a Kafka Connect cluster, a Flink cluster or a KSML runtime is registered on it.
+- `clusters` (Set of String) IDs of the Clusters in the Instance, at least one. Removing a Cluster deletes its schema registry configuration; Platform Manager refuses it while a Kafka Connect cluster, a Flink cluster or (Platform Manager 17.0.0 or later) a KSML runtime is registered on it.
 - `name` (String) The name of the Instance, unique in the tenant. Must be between 3 and 50 characters: letters, digits, spaces, `.`, `-` and `_`.
 - `short_name` (String) The short name of the Instance, unique in the tenant and part of topic names. Lower-case letters and digits, starting with a letter, at most 12 characters. Platform Manager refuses a change while the Instance has environments.
 
@@ -55,14 +56,14 @@ An Instance is a group of one or more Clusters that get the same topics and ACLs
 
 ```hcl
 resource "axual_instance" "production" {
-  name                       = "Production"
-  short_name                 = "prod"
-  description                = "Production instance"
-  clusters                   = [axual_cluster.production.id]
-  ca_certificates            = [file("application-ca.crt")]
-  authentication_methods     = ["MUTUAL_TLS", "SCRAM_SHA_512"]
-  granular_browse_permission = true
-  self_approval              = false
+  name                         = "Production"
+  short_name                   = "prod"
+  description                  = "Production instance"
+  clusters                     = [axual_cluster.production.id]
+  ca_certificates              = [file("application-ca.crt")]
+  authentication_methods       = ["MUTUAL_TLS", "SCRAM_SHA_512"]
+  granular_browse_permission   = true
+  self_approval                = false
   certificate_reuse_prevention = "INSTANCE"
 }
 ```

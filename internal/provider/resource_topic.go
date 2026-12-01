@@ -29,6 +29,7 @@ import (
 
 var _ resource.Resource = &topicResource{}
 var _ resource.ResourceWithImportState = &topicResource{}
+var _ resource.ResourceWithModifyPlan = &topicResource{}
 
 func NewTopicResource(provider AxualProvider) resource.Resource {
 	return &topicResource{
@@ -65,7 +66,7 @@ func (r *topicResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 		MarkdownDescription: "A topic represents a flow of information (messages), which is continuously updated. Read more: https://docs.axual.io/axual/2026.1/self-service/topic-management.html",
 		Attributes: map[string]schema.Attribute{
 			"name": schema.StringAttribute{
-				MarkdownDescription: "The name of the topic. Can only contain letters, numbers, dots, dashes and underscores and cannot begin with an underscore, dot or dash, but can't start with underscore, dot or dash. The topic name is usually discussed and finalized as part of the Intake session or a follow up.",
+				MarkdownDescription: "The name of the topic: 3 to 180 characters, letters, numbers, dots, dashes and underscores, not starting with an underscore, dot or dash. The topic name is usually discussed and finalized as part of the Intake session or a follow up.",
 				Required:            true,
 				Validators: []validator.String{
 					stringvalidator.LengthBetween(3, 180),
@@ -80,25 +81,25 @@ func (r *topicResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 				},
 			},
 			"key_type": schema.StringAttribute{
-				MarkdownDescription: "The key type and reference to the schema. Read more: https://docs.axual.io/axual/2026.1/self-service/topic-management.html#key-type",
+				MarkdownDescription: "The key type: `AVRO`, `JSON_SCHEMA` or `PROTOBUF` (these need `key_schema`), or `JSON`, `String`, `Binary` or `Xml`. Read more: https://docs.axual.io/axual/2026.1/self-service/topic-management.html#key-type",
 				Required:            true,
 				Validators: []validator.String{
 					stringvalidator.OneOf("AVRO", "JSON", "Binary", "String", "Xml", "PROTOBUF", "JSON_SCHEMA"),
 				},
 			},
 			"key_schema": schema.StringAttribute{
-				MarkdownDescription: "(if `key_type` is `AVRO`, `PROTOBUF`, or `JSON_SCHEMA`) The key type and reference to the schema (if applicable).",
+				MarkdownDescription: "The ID of the key schema (`schema_id` of an `axual_schema_version`). Required when `key_type` is `AVRO`, `PROTOBUF` or `JSON_SCHEMA`.",
 				Optional:            true,
 			},
 			"value_type": schema.StringAttribute{
-				MarkdownDescription: "The value type and reference to the schema. Read more: https://docs.axual.io/axual/2026.1/self-service/topic-management.html#value-type",
+				MarkdownDescription: "The value type: `AVRO`, `JSON_SCHEMA` or `PROTOBUF` (these need `value_schema`), or `JSON`, `String`, `Binary` or `Xml`. Read more: https://docs.axual.io/axual/2026.1/self-service/topic-management.html#value-type",
 				Required:            true,
 				Validators: []validator.String{
 					stringvalidator.OneOf("AVRO", "JSON", "Binary", "String", "Xml", "PROTOBUF", "JSON_SCHEMA"),
 				},
 			},
 			"value_schema": schema.StringAttribute{
-				MarkdownDescription: "(if `value_type` is `AVRO`, `PROTOBUF`, or `JSON_SCHEMA`) The value type and reference to the schema (if applicable).",
+				MarkdownDescription: "The ID of the value schema (`schema_id` of an `axual_schema_version`). Required when `value_type` is `AVRO`, `PROTOBUF` or `JSON_SCHEMA`.",
 				Optional:            true,
 			},
 			"owners": schema.StringAttribute{
@@ -123,7 +124,7 @@ func (r *topicResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 			// Optional+Computed: omitting properties from config keeps the previous state (no-op).
 			// To remove all properties, set properties = {} explicitly.
 			"properties": schema.MapAttribute{
-				MarkdownDescription: "Advanced (Kafka) properties for a topic in a given environment. If no properties please leave properties empty like this: properties = { }.  Read more: https://docs.axual.io/axual/2026.1/self-service/advanced-features.html#configuring-topic-properties",
+				MarkdownDescription: "Properties of the topic, as key and value pairs. Leaving it out keeps the properties the topic has; `properties = {}` removes them. Read more: https://docs.axual.io/axual/2026.1/self-service/topic-management.html#topic-properties",
 				Optional:            true,
 				Computed:            true,
 				ElementType:         types.StringType,
@@ -409,5 +410,49 @@ func mapTopicResponseToData(ctx context.Context, data *topicResourceData, topic 
 		data.ValueSchema = utils.SetStringValue(topic.Embedded.ValueSchema.Uid)
 	} else {
 		data.ValueSchema = types.StringNull()
+	}
+}
+
+// ModifyPlan warns about a change of name, key_type, value_type, key_schema or value_schema while the
+// topic has topic configs: Platform Manager refuses it then ("... cannot be changed because the stream
+// has active stream configuration."). Without topic configs, Platform Manager changes them in place.
+func (r *topicResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.Plan.Raw.IsNull() || req.State.Raw.IsNull() || r.provider.client == nil {
+		return
+	}
+	var plan, state topicResourceData
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	var changed []string
+	for _, field := range []struct {
+		name             string
+		planned, current types.String
+	}{
+		{"name", plan.Name, state.Name},
+		{"key_type", plan.KeyType, state.KeyType},
+		{"key_schema", plan.KeySchema, state.KeySchema},
+		{"value_type", plan.ValueType, state.ValueType},
+		{"value_schema", plan.ValueSchema, state.ValueSchema},
+	} {
+		if changedKnown(field.planned, field.current) {
+			changed = append(changed, field.name)
+		}
+	}
+	if len(changed) == 0 {
+		return
+	}
+	found, err := r.provider.client.FindTopicConfigsByTopic(fmt.Sprintf("%s/streams/%s", r.provider.client.ApiURL, state.Id.ValueString()))
+	if err != nil || len(found.Embedded.TopicConfigs) == 0 {
+		// Without topic configs (or when they cannot be read) there is nothing to warn about.
+		return
+	}
+	for _, name := range changed {
+		resp.Diagnostics.AddAttributeWarning(path.Root(name), fmt.Sprintf("%s cannot be changed while the topic has topic configs", name),
+			fmt.Sprintf("Platform Manager refuses a change of `%s` while the topic has topic configs (it has %d), so the apply "+
+				"fails unless it also removes them. Removing a topic config deletes the Kafka topic and its messages in that environment.",
+				name, len(found.Embedded.TopicConfigs)))
 	}
 }

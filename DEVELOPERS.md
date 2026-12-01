@@ -202,6 +202,7 @@ Before running acceptance tests:
    - `username`: Your username
    - `password`: Your password
    - `iamGroupTests`: Optional. `true` runs the IAM group tests, see "Verify Test User Permissions" below. Default `false`.
+   - `tenantSettingsTests`: Optional. `true` runs the tests that change the tenant settings, see "Verify Test User Permissions" below. Default `false`.
 
    The following values are only needed by the Flink cluster tests
    (`internal/tests/FlinkClusterResource`) and the Flink parts of the Application Deployment tests.
@@ -310,6 +311,13 @@ Before running acceptance tests:
    the test group behind, so switch it off in the tenant settings and delete the group. With `iamGroupTests: true`
    the tests fail, and do not skip, when the test user is not a Tenant Admin or the tenant has Axual group
    management off.
+
+   The tests that change the tenant settings (`TestTenantSettingsResource`, `TestTenantSettingsBeforeInstance` and
+   `TestTenantSettingsBeforeApplication`) run only when `test_config.yaml` has `tenantSettingsTests: true`. The default
+   is `false`, and a missing key also means `false`. They need the Tenant Admin role. They change login methods, group
+   management, Flink and other settings of your tenant, and put them back at the end. A run that is stopped with
+   Ctrl-C or `-timeout` cannot put them back, so use a test tenant and check its settings after a stopped run.
+   `TestTenantSettingsQuery` changes nothing and always runs.
 
    A test skips when a value it needs is empty or still a `YOUR_` placeholder, and a package whose tests all skip
    still reports `ok`. Set `strict: true` for a release run: such a test then fails with the name of the missing

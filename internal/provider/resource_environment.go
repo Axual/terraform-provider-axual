@@ -5,7 +5,6 @@ import (
 	custom_validator "axual.com/terraform-provider-axual/internal/custom-validator"
 	"axual.com/terraform-provider-axual/internal/provider/utils"
 	"context"
-	"errors"
 	"fmt"
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/mapvalidator"
@@ -22,10 +21,33 @@ import (
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 	"regexp"
 	"strings"
+	"time"
 )
 
 var _ resource.Resource = &environmentResource{}
 var _ resource.ResourceWithImportState = &environmentResource{}
+var _ resource.ResourceWithValidateConfig = &environmentResource{}
+
+// environmentColors are the environment colors of the Self-Service UI (src/utils/constants.ts of
+// mgmt-ui). Platform Manager accepts any value.
+var environmentColors = []string{
+	"#ff9ea0", "#f25c5c", "#ff0000", "#d42020", "#9e0a0a", "#ffcf96", "#f99535", "#f27805", "#be6110",
+	"#fee492", "#fbd04e", "#e9b105", "#d19e02", "#90eab0", "#40cc7a", "#1a9e52", "#0b6e38", "#6bdde0",
+	"#21ccd2", "#19b9be", "#069499", "#80affe", "#4686f0", "#3347e1", "#1a2dbc", "#c2a7f9", "#8b58f3",
+	"#6532cd", "#3b0d98",
+}
+
+// legacyEnvironmentColor was in the provider's color list by mistake (one digit short of #6532cd). It is
+// still accepted, so existing configurations keep working, with a warning.
+const legacyEnvironmentColor = "#532cd"
+
+// An environment delete can lose a lock to an application or topic delete that removes the same access
+// grants at the same moment (AXPD-12798, AXPD-12837). That conflict is transient, so the delete is retried
+// like the application delete.
+var (
+	environmentDeleteAttempts = 5
+	environmentDeleteDelay    = 3 * time.Second
+)
 
 func NewEnvironmentResource(provider AxualProvider) resource.Resource {
 	return &environmentResource{
@@ -73,7 +95,7 @@ func (r *environmentResource) Schema(ctx context.Context, req resource.SchemaReq
 				},
 			},
 			"short_name": schema.StringAttribute{
-				MarkdownDescription: "A short name that will uniquely identify this environment. The short name should be between 1 and 20 characters. Only alphanumeric characters are allowed.",
+				MarkdownDescription: "A short name that will uniquely identify this environment. The short name should be between 1 and 20 characters. Only letters and digits are allowed, and it must start with a letter.",
 				Required:            true,
 				Validators: []validator.String{
 					stringvalidator.LengthBetween(1, 20),
@@ -88,22 +110,20 @@ func (r *environmentResource) Schema(ctx context.Context, req resource.SchemaReq
 				},
 			},
 			"color": schema.StringAttribute{
-				MarkdownDescription: "The color used display the environment. Only these colors are allowed: `#80affe`, `#4686f0`, `#3347e1`, `#1a2dbc`, `#fee492`, `#fbd04e`, `#c2a7f9`, `#8b58f3`,`#e9b105`, `#d19e02`, `#6bdde0`, `#21ccd2`, `#19b9be`, `#069499`, `#532cd`, `#3b0d98`",
+				MarkdownDescription: "The color that shows the environment in Self-Service. One of: `#ff9ea0`, `#f25c5c`, `#ff0000`, `#d42020`, `#9e0a0a`, `#ffcf96`, `#f99535`, `#f27805`, `#be6110`, `#fee492`, `#fbd04e`, `#e9b105`, `#d19e02`, `#90eab0`, `#40cc7a`, `#1a9e52`, `#0b6e38`, `#6bdde0`, `#21ccd2`, `#19b9be`, `#069499`, `#80affe`, `#4686f0`, `#3347e1`, `#1a2dbc`, `#c2a7f9`, `#8b58f3`, `#6532cd`, `#3b0d98`. `#532cd` still works but gives a warning: use `#6532cd`.",
 				Required:            true,
 				Validators: []validator.String{
-					stringvalidator.OneOf("#80affe", "#4686f0", "#3347e1", "#1a2dbc", "#fee492", "#fbd04e", "#c2a7f9", "#8b58f3",
-						"#e9b105", "#d19e02", "#6bdde0", "#21ccd2", "#19b9be", "#069499", "#532cd", "#3b0d98",
-					),
+					stringvalidator.OneOf(append(append([]string{}, environmentColors...), legacyEnvironmentColor)...),
 				}},
 			"visibility": schema.StringAttribute{
-				MarkdownDescription: "Can be `Public` or `Private`. The Private environments are only visible to the owning group (your team). They are not included in dashboard visualisations.",
+				MarkdownDescription: "Can be `Public` or `Private`. The Private environments are only visible to the owning group (your team), and to Tenant Admins and Environment Admins. They are not included in dashboard visualisations.",
 				Required:            true,
 				Validators: []validator.String{
 					stringvalidator.OneOf("Public", "Private"),
 				},
 			},
 			"authorization_issuer": schema.StringAttribute{
-				MarkdownDescription: "Allowed values: `Stream owner` and `Auto`. This indicates if any deployments on this environment should be AUTO approved or requires approval from Stream Owner. For private environments, only AUTO can be selected.",
+				MarkdownDescription: "Allowed values: `Stream owner` and `Auto`. This decides whether access requests (grants) to topics in this environment are approved at once (`Auto`) or need approval from the topic owner (`Stream owner`). For private environments, only `Auto` can be selected.",
 				Required:            true,
 				Validators: []validator.String{
 					stringvalidator.OneOf("Stream owner", "Auto"),
@@ -135,7 +155,7 @@ func (r *environmentResource) Schema(ctx context.Context, req resource.SchemaReq
 				},
 			},
 			"partitions": schema.Int64Attribute{
-				MarkdownDescription: "Defines the number of partitions configured for every topic of this tenant. If not specified, default value is 2. Value must be between 1 and 120000",
+				MarkdownDescription: "The number of partitions for topics in this environment. If not specified, default value is 2 (the Platform Manager default). Value must be between 1 and 120000",
 				Optional:            true,
 				Computed:            true,
 				Validators: []validator.Int64{
@@ -155,7 +175,7 @@ func (r *environmentResource) Schema(ctx context.Context, req resource.SchemaReq
 				},
 			},
 			"settings": schema.MapAttribute{
-				MarkdownDescription: "A list of Environment specific settings in Key,Value format. The options are: `enforceDataMasking`(boolean). Please note that setting `enforceDataMasking` to `true` only works if Data Masking is enabled in Tenant settings.",
+				MarkdownDescription: "A list of Environment specific settings in Key,Value format. The options are: `enforceDataMasking`(boolean). Please note that setting `enforceDataMasking` to `true` only works if Data Masking is enabled for the tenant: `data_masking_enabled` of `axual_tenant_settings`.",
 				Optional:            true,
 				Computed:            true,
 				ElementType:         types.StringType,
@@ -230,7 +250,7 @@ func (r *environmentResource) Read(ctx context.Context, req resource.ReadRequest
 
 	environment, err := r.provider.client.GetEnvironment(data.Id.ValueString())
 	if err != nil {
-		if errors.Is(err, webclient.NotFoundError) {
+		if isGone(err) {
 			tflog.Warn(ctx, fmt.Sprintf("Environment not found. Id: %s", data.Id.ValueString()))
 			resp.State.RemoveResource(ctx)
 		} else {
@@ -288,8 +308,14 @@ func (r *environmentResource) Delete(ctx context.Context, req resource.DeleteReq
 		return
 	}
 
-	err := ignoreGone(r.provider.client.DeleteEnvironment(data.Id.ValueString()))
-	if err != nil {
+	err := RetryIfJittered(ctx, environmentDeleteAttempts, environmentDeleteDelay, isConflict, func() error {
+		err := r.provider.client.DeleteEnvironment(data.Id.ValueString())
+		if isConflict(err) {
+			tflog.Info(ctx, fmt.Sprintf("Environment %s could not be deleted yet (%s)", data.Id.ValueString(), err))
+		}
+		return err
+	})
+	if err = ignoreGone(err); err != nil {
 		resp.Diagnostics.AddError("DELETE request error for environment resource", fmt.Sprintf("Error message: %s", err.Error()))
 		return
 	}
@@ -428,4 +454,15 @@ func mapEnvironmentResponseToData(ctx context.Context, data *environmentResource
 		}
 		data.Viewers = viewers
 	}
+}
+
+// ValidateConfig warns about the color #532cd, which the Self-Service UI does not know.
+func (r *environmentResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	var color types.String
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("color"), &color)...)
+	if color.IsNull() || color.IsUnknown() || color.ValueString() != legacyEnvironmentColor {
+		return
+	}
+	resp.Diagnostics.AddAttributeWarning(path.Root("color"), "Use #6532cd instead of #532cd",
+		"#532cd is not a color of the Self-Service UI. Earlier versions of the provider listed it by mistake instead of #6532cd.")
 }

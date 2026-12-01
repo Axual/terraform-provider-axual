@@ -42,6 +42,8 @@ type ProviderConfig struct {
 	TestUserEmail string `yaml:"testUserEmail"`
 	// IamGroupTests turns on the IAM group tests. Missing means false.
 	IamGroupTests bool `yaml:"iamGroupTests"`
+	// TenantSettingsTests turns on the tests that change the settings of the tenant. Missing means false.
+	TenantSettingsTests bool `yaml:"tenantSettingsTests"`
 	// Strict makes a test fail instead of skip when a key it needs is empty, so a run with an incomplete
 	// file cannot pass. Tests for a feature of a newer Platform Manager still skip. Missing means false.
 	Strict bool `yaml:"strict"`
@@ -165,6 +167,7 @@ func SkipWithoutKsmlRuntime(t *testing.T, config ProviderConfig) {
 }
 
 // SkipWithKsmlRuntimes skips a KSML deployment test without target_id on a Platform Manager that needs it.
+// It signs in, so call it from PreCheck, which only runs with TF_ACC set.
 func SkipWithKsmlRuntimes(t *testing.T) {
 	t.Helper()
 	if hasKsmlRuntimes(t) {
@@ -261,6 +264,44 @@ func CheckFrom(major, minor int, check resource.TestCheckFunc) resource.TestChec
 			return nil
 		}
 		return check(s)
+	}
+}
+
+// CheckBefore runs check only on a Platform Manager older than major.minor.
+func CheckBefore(major, minor int, check resource.TestCheckFunc) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		version, err := platformVersion()
+		if err != nil {
+			return err
+		}
+		if versionAtLeast(version, major, minor) {
+			return nil
+		}
+		return check(s)
+	}
+}
+
+// SkipStepFrom returns the SkipFunc of a test step that checks the refusal of a feature: it skips the step on
+// Platform Manager major.minor or later, which has the feature.
+func SkipStepFrom(major, minor int, feature string) func() (bool, error) {
+	return func() (bool, error) {
+		return skipStepUnless(func(version string) bool { return !versionAtLeast(version, major, minor) },
+			fmt.Sprintf("the refusal of %s (Platform Manager %d.%d.0 has it)", feature, major, minor))
+	}
+}
+
+// SkipBefore skips a test on a Platform Manager older than major.minor, also without strict: true.
+func SkipBefore(t *testing.T, major, minor int, feature string) {
+	t.Helper()
+	if os.Getenv(resource.EnvTfAcc) == "" {
+		t.Skipf("Acceptance tests skipped unless env '%s' set", resource.EnvTfAcc)
+	}
+	version, err := platformVersion()
+	if err != nil {
+		t.Fatalf("Error reading the Platform Manager version: %v", err)
+	}
+	if !versionAtLeast(version, major, minor) {
+		t.Skipf("Platform Manager %s has no %s (needs %d.%d.0)", version, feature, major, minor)
 	}
 }
 

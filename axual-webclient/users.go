@@ -16,12 +16,13 @@ func (c *Client) GetUser(id string) (*UserResponse, error) {
 	return &o, nil
 }
 
-func (c *Client) UpdateUser(id string, data UserRequest) (*UserResponse, error) {
-	var roles []UserRole
-	roles = data.Roles
-	err := c.UpdateUserRoles(id, roles)
-	if err != nil {
-		return nil, err
+// UpdateUser changes a user. With updateRoles it first sets the roles to data.Roles, which needs
+// TENANT_ADMIN; without it the roles are not sent.
+func (c *Client) UpdateUser(id string, data UserRequest, updateRoles bool) (*UserResponse, error) {
+	if updateRoles {
+		if err := c.UpdateUserRoles(id, data.Roles); err != nil {
+			return nil, err
+		}
 	}
 
 	o := UserResponse{}

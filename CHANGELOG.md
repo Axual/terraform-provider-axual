@@ -4,18 +4,32 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 ### Added
+* `axual_tenant_settings` resource and `axual_tenant` data source: manage the settings of the tenant of the login, such as login methods, group management and the Connect, KSML and Flink switches (Platform Manager 17.0.0 or later). Only the settings in the configuration are managed, and destroy changes nothing (AXPD-12468)
+* A plan warning for a change that Platform Manager refuses in place: the credential `application`, `environment` and `target`, the topic config `topic`, `environment` and `partitions`, any `axual_schema_version` field, and the `name`, types and schemas of a topic that has topic configs. The provider does not replace these by itself (AXPD-12883)
+* `properties` of `axual_topic_config` accepts every key Platform Manager accepts; `flush.messages` and `flush.ms` need Platform Manager 17.0.0 or later (AXPD-12883)
+* `color` of `axual_environment` accepts the 29 colors of the Self-Service UI; `#532cd` still works with a warning (AXPD-12883)
 * `managers` on the `axual_group` data source, and `viewers` on the `axual_topic`, `axual_application` and `axual_environment` data sources, so a data source shows the same lists as its resource. An empty list is `[]`, not null (AXPD-9556)
 * `axual_ksml_runtime`: register KSML runtimes on an Instance-Cluster, several if you need, each with `owners` and `authorized_groups` (Platform Manager 17.0.0 or later). `authorized_groups` lists the Groups that may deploy KSML applications to it: with no authorized Groups, no Group can deploy, the owner included. Registering and deleting one, and changing its owner, needs a Platform Admin. It has no `terraform query` list resource and no resource identity (AXPD-9233)
 
 ### Fixed
+* An `axual_user` update sends the roles only when they change, so a user without TENANT_ADMIN can change their own user (AXPD-12883)
+* Removing `key_schema_version` or `value_schema_version` from an `axual_topic_config` gives a plan warning and a clear error at apply, instead of "Provider produced inconsistent result after apply". A `-replace` of the topic config and `terraform destroy` still work (AXPD-12883)
+* A change of `topic_config` replaces `axual_topic_browse_permissions`; before, the permissions stayed on the old topic config (AXPD-12883)
+* `api = "APICURIO_V2"` on `axual_instance_cluster` fails in the plan; Platform Manager 17.0.0 refuses it (AXPD-12883)
+* Documentation fixes: the importing guide no longer removes roles and members, the user page warns that destroy deletes the user, the front page example works as a service account, and pages say which Platform Manager version a feature needs (AXPD-12883)
+* `terraform destroy` no longer fails with `403` when it deletes an `axual_environment` at the same time as an application or topics that use it. The environment delete now retries a lost lock, like the application delete. All requests that already retry a conflict now also retry a database deadlock or lock wait timeout (AXPD-12798, AXPD-12837)
+* `terraform plan` no longer fails with `400 ... converted to null` after an `axual_environment` or `axual_schema_version` was deleted outside Terraform, for example in Self-Service. It is removed from the state, and the plan creates it again (AXPD-12855)
 * Creating or changing an `axual_flink_cluster` on a Platform Manager older than 17.0.0 now fails in the plan, not in the apply, and the whole plan stops. On Platform Manager 16.x this happens on every plan of a configuration with an `axual_flink_cluster`; the `axual_flink_cluster` page says how to get unblocked. Destroying one still works
 * The docs and the version check errors name the next Platform Manager release 17.0.0 everywhere. Before, some pages said 16.1.0 for the same release (infinite retention, Strimzi, the schema registry `api` and `client_endpoints`, IAM-managed groups)
 * When a version check cannot read the Platform Manager version, the error says so (`Cannot check the Platform Manager version for ...`) instead of saying that Platform Manager is too old
 * A data source that finds nothing now says `Resource Not Found` and names the value it looked for, for example `No Application resources found with short_name 'payments'`. Before, `axual_application` showed `Client Error ... got error: resource not found`, `axual_environment` by `short_name` showed an empty name, and `axual_instance`, `axual_cluster` and `axual_schema_version` showed `Client Error` or did not name the value (AXPD-9556)
 * The guide `IDE support (IntelliJ)` (renamed from `Custom JSON Schema`) works with current IntelliJ versions: it shows the built-in action `Terraform Tools > Generate Providers Metadata`, and says that the global metadata file is read only when `Use Global metadata` is switched on in the Advanced Settings (AXPD-12853)
+* The guide `Declarative Multi-Repo Gitops Setup`, the index page and the README say that the admin team also manages instances and clusters (`axual_instance`, `axual_cluster`, `axual_instance_cluster`, `axual_flink_cluster`)
 * The data source pages of the documentation list every attribute with its type, generated from the schema like the resource pages. Before, they were written by hand, badly formatted and missed attributes (AXPD-9556)
 
 ### Changed
+* The `axual_instance` warning for `connect_enabled` and `flink_enabled` names the new `axual_tenant_settings` attributes. The docs no longer say to change tenant settings in the UI (AXPD-12468)
+* Leaving out `configs`, `definition` or `sql_script` of an `axual_application_deployment` that has them gives a plan warning, and the apply stops with `Missing configs` (or `definition`, `sql_script`) before it changes anything. Before, the plan stopped, which also blocked `terraform apply -replace` and `terraform destroy` (AXPD-12883)
 * The `axual_schema_version` data source warns when `owners` is set. It never filtered anything: the data source always reads the owner of the schema. Remove `owners` from the data source block (AXPD-9556)
 * On Platform Manager 17.0.0 or later, a new `axual_application_deployment` of a `Ksml` application needs `target_id`, the id of an `axual_ksml_runtime`, and the owner Group of the application must be authorized on that KSML runtime. An existing deployment keeps the KSML runtime Platform Manager assigned it when it was upgraded: a configuration without `target_id` plans no change (AXPD-9233)
 

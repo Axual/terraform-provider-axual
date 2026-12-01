@@ -121,8 +121,8 @@ How:
    [Axual Desktop](https://gitlab.com/axual/public/axual-desktop) with its Platform Manager image changed to the
    exact release.
 2. Fill in `internal/tests/test_config.yaml` for that Platform Manager (see "Acceptance Tests" in
-   `DEVELOPERS.md`). Set `iamGroupTests: true` and `strict: true`, and `flinkTests: false` where there is no
-   Ververica.
+   `DEVELOPERS.md`). Set `iamGroupTests: true`, `tenantSettingsTests: true` and `strict: true`, and
+   `flinkTests: false` where there is no Ververica.
 3. Run the packages one at a time, and delete leftovers between packages. A failed test leaves its resources
    behind, and the next package that uses the same names then fails too.
 

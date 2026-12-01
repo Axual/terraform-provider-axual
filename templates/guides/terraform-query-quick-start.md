@@ -5,7 +5,7 @@ page_title: "Quick start: export your resources with terraform query"
 This page shows in five steps how to turn resources you made in the Self-Service UI into Terraform
 files. You need Terraform 1.14 or newer.
 
-For all filters and details, see [Exporting existing resources with terraform query](export-with-terraform-query).
+For all filters and details, see [Exporting existing resources with terraform query](export-with-terraform-query.md).
 
 ## 1. Make a folder with the provider
 
@@ -29,6 +29,10 @@ provider "axual" {
   client_secret = "YOUR_SERVICE_ACCOUNT_CLIENT_SECRET"
 }
 ```
+
+Service accounts need Platform Manager 16.0.0 or later. On Platform Manager 15.0.x, sign in with the
+deprecated `username` and `password` instead, see the
+[Service account authentication guide](service-account-authentication.md).
 
 ## 2. Say what to export
 
@@ -88,8 +92,8 @@ managed by Terraform.
 ## Good to know
 
 - Secret values (private keys and connector `configs`) are not exported. Terraform writes
-  `null # sensitive`; fill them in before step 5. For a Connector deployment, the plan stops with
-  `Missing configs` until you do. A principal's private key is stored again by the first apply.
+  `null # sensitive`; fill them in before step 5. For a Connector deployment, the plan warns and the apply
+  stops with `Missing configs` until you do. A principal's private key is stored again by the first apply.
 - After the import, `terraform destroy` or removing a block deletes the resource on the platform, also
   a user. Use a `removed` block with `lifecycle { destroy = false }` to stop managing it instead.
 - Move `generated.tf` away before you run `terraform query` again.
