@@ -20,9 +20,9 @@ func TestKsmlRuntimeResource(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Error loading provider config: %v", err)
 	}
-	SkipWithoutKsmlRuntime(t, config)
 
 	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { SkipWithoutKsmlRuntime(t, config) },
 		ProtoV6ProviderFactories: GetProviderConfig(t).ProtoV6ProviderFactories,
 		ExternalProviders:        GetProviderConfig(t).ExternalProviders,
 

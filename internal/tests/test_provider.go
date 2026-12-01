@@ -150,7 +150,8 @@ func SkipWithoutVerverica(t *testing.T, config ProviderConfig) {
 }
 
 // SkipWithoutKsmlRuntime skips a KSML runtime test on a Platform Manager without KSML runtimes, and
-// unless test_config.yaml carries a cluster and a KSML runtime URL to register on it.
+// unless test_config.yaml carries a cluster and a KSML runtime URL to register on it. It signs in, so
+// call it from PreCheck, which only runs with TF_ACC set.
 func SkipWithoutKsmlRuntime(t *testing.T, config ProviderConfig) {
 	t.Helper()
 	if !hasKsmlRuntimes(t) {

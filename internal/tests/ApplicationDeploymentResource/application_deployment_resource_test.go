@@ -206,12 +206,12 @@ func TestApplicationDeploymentKSMLRuntimeResource(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Error loading provider config: %v", err)
 	}
-	SkipWithoutKsmlRuntime(t, config)
 
 	const deployment = "axual_application_deployment.ksml_axual_application_deployment"
 	var deploymentId string
 
 	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { SkipWithoutKsmlRuntime(t, config) },
 		ProtoV6ProviderFactories: GetProviderConfig(t).ProtoV6ProviderFactories,
 		ExternalProviders:        GetProviderConfig(t).ExternalProviders,
 
