@@ -2,7 +2,7 @@ resource "axual_group" "kc_deployers" {
   name          = "tf-test-kc-deployers"
   phone_number  = "+6112356789"
   email_address = "tf-test-kc@axual.com"
-  # The owner group needs a member, or Platform Manager 16.0.x answers 403 (AXPD-12888).
+  # The owner group needs a member, or Platform Manager 16.0.5 and older answer 403 (AXPD-12888).
   members = [data.axual_user.test_user.id]
 }
 

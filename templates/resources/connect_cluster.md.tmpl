@@ -16,7 +16,7 @@
 - The Connect runtime must be enabled for the tenant (`connect_runtime_enabled` in `axual_tenant_settings`, Platform Manager 17.0.0 and later).
 - Platform Manager must reach `connect_url`, `vault.url` and `log_viewer_url`. A wrong value fails the apply, not the first deployment.
 - The name must be unique in your tenant.
-- The owner Group, or a Group in `authorized_group_ids`, must have at least one member. If not, Platform Manager 16.0.x (up to at least 16.0.5) answers `403` to every read, change and delete of the Kafka Connect cluster, so Terraform cannot refresh or destroy it. Add a member to a Group to fix it.
+- The owner Group, or a Group in `authorized_group_ids`, must have at least one member. If not, Platform Manager 16.0.5 and older answer `403` to every read, change and delete of the Kafka Connect cluster, so Terraform cannot refresh or destroy it. Add a member to a Group to fix it. Platform Manager 16.0.6 and 17.0.0 fix this.
 
 ## Platform Manager version
 
