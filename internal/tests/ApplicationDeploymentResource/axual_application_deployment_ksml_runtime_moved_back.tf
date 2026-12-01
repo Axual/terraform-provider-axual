@@ -4,7 +4,7 @@
 resource "axual_ksml_runtime" "tf_test_ksml_runtime_2" {
   instance_id       = data.axual_instance.test_instance.id
   cluster_id        = local.cluster_id
-  url               = local.ksml_runtime_url
+  url               = local.ksml_runtime_url_2
   name              = "tf-test-ksml-deployment-runtime-2"
   owners            = data.axual_group.test_group.id
   authorized_groups = [data.axual_group.test_group.id]

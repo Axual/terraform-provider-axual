@@ -24,6 +24,10 @@ clusterId: "YOUR_CLUSTER_ID"
 # KSML runtimes with this URL on clusterId, and skip while either is still a YOUR_ placeholder.
 ksmlRuntimeUrl: "YOUR_KSML_RUNTIME_URL"
 
+# Optional: the URL of a second KSML provisioner. The KSML deployment test moves its deployment to a
+# KSML runtime with this URL; while it is a YOUR_ placeholder, that runtime uses ksmlRuntimeUrl.
+ksmlRuntimeUrl2: "YOUR_SECOND_KSML_RUNTIME_URL"
+
 # The instance's topic pattern with everything but the topic name filled in, e.g.
 # "axual-dta-tfflinkdev-". Only TestApplicationDeploymentFlinkManualTablesResource needs it, because
 # a hand-written `CREATE TEMPORARY TABLE` names the real Kafka topic. Leave empty to skip that test.

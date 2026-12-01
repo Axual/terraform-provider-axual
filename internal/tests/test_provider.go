@@ -61,6 +61,9 @@ type ProviderConfig struct {
 	VervericaDeploymentTarget string `yaml:"ververicaDeploymentTarget"`
 	// KsmlRuntimeUrl is the URL the KSML runtime tests register their KSML runtimes with, on ClusterId.
 	KsmlRuntimeUrl string `yaml:"ksmlRuntimeUrl"`
+	// KsmlRuntimeUrl2 is the URL of a second KSML provisioner, for the runtime a KSML deployment moves to.
+	// Without it that runtime uses KsmlRuntimeUrl.
+	KsmlRuntimeUrl2 string `yaml:"ksmlRuntimeUrl2"`
 	// ResolvedTopicPrefix is only needed by the hand-written Flink table DDL, whose
 	// `CREATE TEMPORARY TABLE` names the real Kafka topic. That test skips when it is empty.
 	ResolvedTopicPrefix string `yaml:"resolvedTopicPrefix"`
@@ -541,11 +544,16 @@ func GetKsmlProvider() string {
 	if err != nil {
 		log.Panicf("Error loading provider configuration: %s", err)
 	}
+	secondUrl := config.KsmlRuntimeUrl2
+	if missing(secondUrl) {
+		secondUrl = config.KsmlRuntimeUrl
+	}
 
 	return GetProvider() + `
 	locals {
 	  cluster_id = "` + config.ClusterId + `"
 	  ksml_runtime_url = "` + config.KsmlRuntimeUrl + `"
+	  ksml_runtime_url_2 = "` + secondUrl + `"
 	}
 	`
 }
