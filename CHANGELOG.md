@@ -9,7 +9,7 @@ All notable changes to this project will be documented in this file.
 * `properties` of `axual_topic_config` accepts every key Platform Manager accepts; `flush.messages` and `flush.ms` need Platform Manager 17.0.0 or later (AXPD-12883)
 * `color` of `axual_environment` accepts the 29 colors of the Self-Service UI; `#532cd` still works with a warning (AXPD-12883)
 * `managers` on the `axual_group` data source, and `viewers` on the `axual_topic`, `axual_application` and `axual_environment` data sources, so a data source shows the same lists as its resource. An empty list is `[]`, not null (AXPD-9556)
-* `axual_ksml_runtime`: register KSML runtimes on an Instance-Cluster, several if you need, each with `owners` and `authorized_groups` (Platform Manager 17.0.0 or later). `authorized_groups` lists the Groups that may deploy KSML applications to it: with no authorized Groups, no Group can deploy, the owner included. Registering and deleting one, and changing its owner, needs a Platform Admin. It has no `terraform query` list resource and no resource identity (AXPD-9233)
+* `axual_ksml_runtime`: register one or more KSML runtimes on an Instance-Cluster, with `owners` and `authorized_groups` (Platform Manager 17.0.0 or later). With no authorized Groups, no Group can deploy, the owner included. Registering and deleting one, and changing its owner, url or schema registries, needs a Platform Admin (AXPD-9233)
 
 ### Fixed
 * An `axual_user` update sends the roles only when they change, so a user without TENANT_ADMIN can change their own user (AXPD-12883)
