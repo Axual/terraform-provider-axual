@@ -194,7 +194,7 @@ Before running acceptance tests:
        - SSL using `Axual Dummy Root CA` as the Signing Authority
      - `GranularBrowsePermission` is enabled
      - `ConnectSupport` is enabled
-     - has a `KSML Provisioner` configured
+     - KSML is enabled for the tenant. Before Platform Manager 17.0.0 the instance has a `KSML Provisioner` configured; from 17.0.0 a KSML provisioner is reachable from Platform Manager (see `ksmlRuntimeUrl` below)
      - has an `Apicurio` Schema Registry configured
      - `certificateReusePreventionLevel` is set to `None`
    - `groupName`: A group you are a member of
@@ -231,6 +231,15 @@ Before running acceptance tests:
    Instance-Cluster named by `clusterId` before running the tests — including one left behind by a
    test run that failed part-way through, which is a common cause of a Flink test failing during its
    setup step.
+
+   `ksmlRuntimeUrl` and `ksmlRuntimeUrl2` are only for the KSML runtime tests (`internal/tests/KsmlRuntimeResource` and
+   `TestApplicationDeploymentKSMLRuntimeResource`). They register their own KSML runtimes on `clusterId`,
+   need a Platform Admin, and skip on a Platform Manager older than 17.0.0. `TestApplicationDeploymentKSMLResource`
+   skips on 17.0.0 or later.
+   - `ksmlRuntimeUrl`: a KSML provisioner that Platform Manager can reach. The deployment test starts a KSML
+     application on it. Several KSML runtimes may share one URL.
+   - `ksmlRuntimeUrl2`: optional, a second KSML provisioner. The deployment test moves its deployment to a KSML
+     runtime with this URL; without it, that runtime uses `ksmlRuntimeUrl`.
 
    The following values are only needed by the Kafka Connect tests
    (`internal/tests/ConnectClusterDataSource` and `internal/tests/ApplicationDeploymentStateResource`).
@@ -281,6 +290,7 @@ Before running acceptance tests:
 
    Ensure your test user has these roles:
    - Tenant Admin (needed for creating Groups)
+   - Platform Admin (needed for the KSML runtime tests)
    - Application Author
    - Environment Author
    - Topic Author
@@ -307,8 +317,8 @@ Before running acceptance tests:
    A test skips when a value it needs is empty or still a `YOUR_` placeholder, and a package whose tests all skip
    still reports `ok`. Set `strict: true` for a release run: such a test then fails with the name of the missing
    value. Tests for a feature of a newer Platform Manager still skip (for example registered Kafka Connect
-   clusters and service accounts before 16.0.0). On a stack without Ververica, also set `flinkTests: false`: the
-   Flink tests then skip on purpose.
+   clusters and service accounts before 16.0.0, and KSML runtimes before 17.0.0). On a stack without Ververica,
+   also set `flinkTests: false`: the Flink tests then skip on purpose.
 
 4. **Creating Test Users:**
    Some tests (e.g., `TopicBrowsePermissionsResource`) require existing users to be referenced. Update the test files in [`internal/tests/TopicBrowsePermissionsResource/`](./internal/tests/TopicBrowsePermissionsResource/) with email addresses of users that exist in your test environment.
@@ -387,8 +397,8 @@ When running tests for the first time, try them in this order to verify your set
 
    Note that everything under `./internal/tests/...` is an acceptance test: the test provider reads
    its credentials from `test_config.yaml`, so nothing skips for a missing `TF_ACC`. The Flink, Kafka
-   Connect, Cluster and Instance suites are the exception: they skip while their `YOUR_...`
-   placeholders are still in place.
+   Connect, Cluster, Instance and KSML runtime suites are the exception: they skip while their
+   `YOUR_...` placeholders are still in place.
    Narrow a run with `-run '<TestName>'` while working on one suite — a full run creates and destroys
    every fixture, and an interrupted one leaves resources behind that have to be cleaned by hand.
 

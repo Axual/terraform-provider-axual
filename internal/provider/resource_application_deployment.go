@@ -168,11 +168,12 @@ func (r *applicationDeploymentResource) Schema(ctx context.Context, req resource
 				},
 			},
 			"target_id": schema.StringAttribute{
-				// Optional and Computed: the Platform Manager assigns a default target when none is
-				// set, and UseStateForUnknown keeps an omitted `target_id` on that value.
+				// Optional and Computed: a deployment can have a target the configuration does not set
+				// (the default of a Connector, the KSML runtime the Platform Manager assigned), and
+				// UseStateForUnknown keeps an omitted `target_id` on that value.
 				// Only FLINK_SQL has to be replaced for a changed target: it rejects the change
 				// outright (AXPD-11759), while the API patches the target of the other types.
-				MarkdownDescription: "The id of the deployment target to deploy to. Required for FLINK_SQL deployments, where it must be the id of an `axual_flink_cluster` registered for the environment. From Platform Manager 17.0.0 it is also required for KSML deployments, where it must be the id of a KSML runtime that the owner group of the application may deploy to. For a Connector, Platform Manager uses legacy Axual Connect if not specified. Changing this value replaces a FLINK_SQL Application Deployment, whose deployment target can only be set when the deployment is created; for the other types the target is updated in place. Available targets can be listed via `GET /applications/{applicationId}/deployment-targets?environmentId={environmentId}`.",
+				MarkdownDescription: "The id of the deployment target to deploy to. Required for FLINK_SQL deployments, where it must be the id of an `axual_flink_cluster` registered for the environment. From Platform Manager 17.0.0 it is also required for a new KSML deployment, where it must be the id of an `axual_ksml_runtime` that the owner group of the application may deploy to; leaving it out afterwards keeps the KSML runtime the deployment has. For a Connector, Platform Manager uses legacy Axual Connect if not specified. Changing this value replaces a FLINK_SQL Application Deployment, whose deployment target can only be set when the deployment is created; for the other types the target is updated in place. Available targets can be listed via `GET /applications/{applicationId}/deployment-targets?environmentId={environmentId}`.",
 				Optional:            true,
 				Computed:            true,
 				PlanModifiers: []planmodifier.String{
