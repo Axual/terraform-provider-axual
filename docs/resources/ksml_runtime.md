@@ -7,25 +7,28 @@ A KSML runtime registers a KSML provisioner on an Instance-Cluster, so KSML appl
 - Once registered, the KSML runtime can be referenced from an `axual_application_deployment` of a `Ksml` application through its `target_id`. The deployment runs against the Kafka cluster the KSML runtime is registered on.
 - `instance_id` and `cluster_id` identify where the KSML runtime is registered. Changing either one forces the resource to be replaced.
 - `schema_registries` lists the registries the KSML applications on this KSML runtime read schemas from. Removing the block again clears the stored list.
-- `owners` is the id of the Group that owns the KSML runtime. Its members can edit the KSML runtime, but owning it does not allow deploying to it. Only a Platform Admin can change the owner.
-- `authorized_groups` lists the Groups that may deploy KSML applications to the KSML runtime, and a Group that is not listed cannot select it as a deployment target. **A KSML runtime without authorized Groups accepts no deployments, from the owner Group either**, so add the Group of every application that deploys to it. Leave `authorized_groups` out to keep the Groups the KSML runtime has; `authorized_groups = []` removes all of them. A replaced KSML runtime (a new `name`, `instance_id` or `cluster_id`) gets only the Groups in the configuration, so none when `authorized_groups` is left out. A Group cannot be removed while it has a running KSML deployment on the KSML runtime.
+- `owners` is the id of the Group that owns the KSML runtime. Its members can change `description` and `authorized_groups`, but owning it does not allow deploying to it. Only a Platform Admin can change `owners`, `url` and `schema_registries`.
+- `authorized_groups` lists the Groups that may deploy KSML applications to the KSML runtime, and a Group that is not listed cannot select it as a deployment target. **A KSML runtime without authorized Groups accepts no deployments, from the owner Group either**, so add the Group of every application that deploys to it.
+- Leave `authorized_groups` out to keep the Groups the KSML runtime has; `authorized_groups = []` removes all of them. A replaced KSML runtime (a new `name`, `instance_id` or `cluster_id`) gets only the Groups in the configuration, so none when `authorized_groups` is left out.
+- A Group cannot be removed from `authorized_groups` while it has a running KSML deployment on the KSML runtime.
 - Platform Manager does not allow renaming a KSML runtime. Changing `name` destroys the KSML runtime and creates a new one, which fails while a KSML deployment still targets it: move the deployments to another KSML runtime, or remove them, first.
 - A KSML runtime cannot be destroyed while a KSML deployment targets it, whatever the state of the deployment. To move its deployments and remove the KSML runtime, use two applies: first change the `target_id` of the deployments and keep the KSML runtime in the configuration, then remove it. In one apply, Terraform deletes the KSML runtime before it moves the deployments, and Platform Manager refuses that.
-- A KSML Provisioner that was configured before Platform Manager had KSML runtimes is a KSML runtime without an owner Group. Import it, set `owners`, and copy its `schema_registries` into the configuration: leaving them out removes them. The first apply needs a Platform Admin.
+- A KSML Provisioner that was configured before Platform Manager had KSML runtimes is a KSML runtime without an owner Group. Import it, set `owners`, and copy its `name` and `schema_registries` as Platform Manager shows them: the upgrade can add `-<instance short name>` to the name, and leaving the registries out removes them. `-generate-config-out` writes `owners = null`: replace it with a Group id. The first apply needs a Platform Admin.
 - Currently, a data source for `axual_ksml_runtime` is not supported.
 
 ## Prerequisites
 
-- KSML must be enabled for the tenant, or the API refuses the create with "KSML is disabled for this tenant".
+- KSML must be enabled for the tenant: a Tenant Admin sets `ksml_runtime_enabled = true` in `axual_tenant_settings`. Without it, the API refuses the create with "KSML is disabled for this tenant. A Tenant Admin can enable it in the tenant settings."
 - You can register more than one KSML runtime per Instance-Cluster combination. The name must be unique within your tenant, ignoring case.
 
 ## Platform Manager version
 
 - Platform Manager 17.0.0 or later. With an older one, the plan fails when it creates or changes a KSML runtime, and the plan of the whole configuration stops, for the other resources too.
+- On an older Platform Manager, `terraform destroy` also fails while the state holds an `axual_ksml_runtime`, for example a state copied from a 17.0.0 stack. Remove it from the state first with `terraform state rm`.
 
 ## Required Roles
-- PLATFORM_ADMIN to register or delete a KSML runtime, and to change its owner. TENANT_ADMIN alone is not enough
-- PLATFORM_ADMIN or a member of the owner Group to update the other attributes
+- PLATFORM_ADMIN to register or delete a KSML runtime, and to change `owners`, `url` or `schema_registries`. TENANT_ADMIN alone is not enough
+- PLATFORM_ADMIN or a member of the owner Group to change `description` and `authorized_groups`
 
 <!-- schema generated by tfplugindocs -->
 ## Schema
@@ -35,7 +38,7 @@ A KSML runtime registers a KSML provisioner on an Instance-Cluster, so KSML appl
 - `cluster_id` (String) The Uid of the Cluster this KSML runtime belongs to.
 - `instance_id` (String) The Uid of the Instance this KSML runtime belongs to.
 - `name` (String) Human-readable name of the KSML runtime. Must be between 3 and 50 characters, and unique within your tenant, ignoring case. Platform Manager does not allow renaming, so changing the name destroys and re-creates the KSML runtime.
-- `owners` (String) The id of the Group that owns the KSML runtime, for example `data.axual_group.platform_team.id`. Members of the owner Group can edit the KSML runtime, but owning it does not allow deploying to it: add the Group to `authorized_groups` for that. Only a Platform Admin can change the owner.
+- `owners` (String) The id of the Group that owns the KSML runtime, for example `data.axual_group.platform_team.id`. Members of the owner Group can change `description` and `authorized_groups`, but owning it does not allow deploying to it: add the Group to `authorized_groups` for that. Only a Platform Admin can change `owners`, `url` and `schema_registries`.
 - `url` (String) Base URL of the KSML provisioner, e.g. `https://ksml.example.com`. Must be 1 to 255 characters, without white space around it.
 
 ### Optional
