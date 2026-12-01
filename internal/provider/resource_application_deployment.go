@@ -375,7 +375,9 @@ func (r *applicationDeploymentResource) ValidateConfig(ctx context.Context, req 
 	}
 	if len(both) > 0 {
 		sort.Strings(both)
-		resp.Diagnostics.AddAttributeError(path.Root("secret_configs_wo"), "Config key in both configs and secret_configs_wo",
+		// The error points at `configs`: Terraform prints the source line of the attribute it points at,
+		// and the `secret_configs_wo` line can hold a secret written in the configuration.
+		resp.Diagnostics.AddAttributeError(path.Root("configs"), "Config key in both configs and secret_configs_wo",
 			fmt.Sprintf("%s is set in both `configs` and `secret_configs_wo`. Keep each key in one of them: `secret_configs_wo` for a secret, `configs` for a plain value.",
 				strings.Join(both, ", ")))
 	}

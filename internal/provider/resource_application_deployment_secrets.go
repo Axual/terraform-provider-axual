@@ -26,7 +26,7 @@ func configuredSecretConfigs(ctx context.Context, config tfsdk.Config) (map[stri
 	for key, value := range secrets.Elements() {
 		text, ok := value.(types.String)
 		if !ok || text.IsNull() || text.IsUnknown() {
-			diags.AddAttributeError(path.Root("secret_configs_wo").AtMapKey(key), "Invalid secret config",
+			diags.AddError("Invalid secret config",
 				fmt.Sprintf("The value of %q in `secret_configs_wo` is not a known string.", key))
 			continue
 		}
@@ -54,11 +54,13 @@ func secretKeysOnly(secrets types.Map) map[string]string {
 }
 
 // refuseSecretConfigs refuses secrets on a KSML or FLINK_SQL deployment: Platform Manager stores
-// secrets for Connectors only.
+// secrets for Connectors only. Like the other errors about secret values, it names no attribute:
+// Terraform prints the source line of an attribute an error points at, and the `secret_configs_wo`
+// line can hold a secret written in the configuration.
 func refuseSecretConfigs(deploymentType string, secrets map[string]string) diag.Diagnostics {
 	var diags diag.Diagnostics
 	if len(secrets) > 0 && !isConnector(deploymentType) {
-		diags.AddAttributeError(path.Root("secret_configs_wo"), "Secret configs are only for Connector deployments",
+		diags.AddError("Secret configs are only for Connector deployments",
 			fmt.Sprintf("This is a %s deployment. `secret_configs_wo` is only supported for Connector deployments; remove it.", deploymentType))
 	}
 	return diags

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -246,6 +247,11 @@ func TestValidateConfigRefusesAKeyInBothMaps(t *testing.T) {
 			if !resp.Diagnostics.HasError() || !strings.Contains(resp.Diagnostics.Errors()[0].Detail(), tt.wantErr) {
 				t.Errorf("diagnostics = %v, want an error naming %q", resp.Diagnostics, tt.wantErr)
 			}
+			// Terraform prints the source line of the attribute an error points at; the
+			// secret_configs_wo line can hold a secret, so the error points at configs.
+			if withPath, ok := resp.Diagnostics.Errors()[0].(diag.DiagnosticWithPath); !ok || !withPath.Path().Equal(path.Root("configs")) {
+				t.Errorf("diagnostic %v does not point at configs", resp.Diagnostics.Errors()[0])
+			}
 		})
 	}
 }
@@ -373,6 +379,12 @@ func TestRefuseSecretsOnNonConnector(t *testing.T) {
 		diags := refuseSecretConfigs(appType, map[string]string{"pw": "s"})
 		if diags.HasError() != wantErr {
 			t.Errorf("%s: error = %v, want %v", appType, diags, wantErr)
+		}
+		// No attribute: Terraform would print the secret_configs_wo source line, which can hold a secret.
+		for _, d := range diags {
+			if _, withPath := d.(diag.DiagnosticWithPath); withPath {
+				t.Errorf("%s: diagnostic %v points at an attribute", appType, d)
+			}
 		}
 		if diags := refuseSecretConfigs(appType, nil); diags.HasError() {
 			t.Errorf("%s without secrets: %v", appType, diags)

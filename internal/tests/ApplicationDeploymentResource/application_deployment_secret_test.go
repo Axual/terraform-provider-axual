@@ -32,6 +32,34 @@ var providerLog bytes.Buffer
 // TF_LOG=DEBUG).
 func secretsNotInState(values ...string) resource.TestCheckFunc {
 	return func(s *terraform.State) error {
+		if err := valuesNotInState(values...)(s); err != nil {
+			return err
+		}
+		logs := map[string]string{"the captured provider log": providerLog.String()}
+		for _, name := range []string{"TF_LOG_PATH", "TF_ACC_LOG_PATH"} {
+			if logPath := os.Getenv(name); logPath != "" {
+				content, err := os.ReadFile(logPath)
+				if err != nil {
+					return fmt.Errorf("reading %s %s: %w", name, logPath, err)
+				}
+				logs[logPath] = withoutTestConfiguration(string(content))
+			}
+		}
+		for source, content := range logs {
+			for _, secret := range values {
+				if line := lineContaining(content, secret); line > 0 {
+					return fmt.Errorf("secret value found in %s, line %d (secret replaced by <secret>):\n%s",
+						source, line, strings.ReplaceAll(logEntryAt(content, line), secret, "<secret>"))
+				}
+			}
+		}
+		return nil
+	}
+}
+
+// valuesNotInState fails when a value is in any attribute of any resource in the state.
+func valuesNotInState(values ...string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
 		for name, rs := range s.RootModule().Resources {
 			for attribute, value := range rs.Primary.Attributes {
 				for _, secret := range values {
@@ -41,25 +69,55 @@ func secretsNotInState(values ...string) resource.TestCheckFunc {
 				}
 			}
 		}
-		logs := map[string]string{"the captured provider log": providerLog.String()}
-		for _, name := range []string{"TF_LOG_PATH", "TF_ACC_LOG_PATH"} {
-			if logPath := os.Getenv(name); logPath != "" {
-				content, err := os.ReadFile(logPath)
-				if err != nil {
-					return fmt.Errorf("reading %s %s: %w", name, logPath, err)
-				}
-				logs[logPath] = string(content)
-			}
-		}
-		for source, content := range logs {
-			for _, secret := range values {
-				if strings.Contains(content, secret) {
-					return fmt.Errorf("secret value found in %s", source)
-				}
-			}
-		}
 		return nil
 	}
+}
+
+// testConfigurationField is the field terraform-plugin-testing logs the step's configuration in, at
+// TRACE ("Setting Terraform configuration"). The configuration holds the secrets as written, so
+// that dump is not a leak.
+const testConfigurationField = "test_terraform_configuration="
+
+// withoutTestConfiguration blanks the multi-line test_terraform_configuration values in a log, and
+// nothing else: hclog writes such a value on the lines after the key, each starting with "  | ". The
+// lines are kept as empty lines, so a line number still points at the same line of the file.
+func withoutTestConfiguration(content string) string {
+	lines := strings.Split(content, "\n")
+	inConfiguration := false
+	for i, line := range lines {
+		switch {
+		case inConfiguration && strings.HasPrefix(line, "  | "):
+			lines[i] = ""
+		case strings.HasSuffix(strings.TrimRight(line, " \r"), testConfigurationField):
+			inConfiguration = true
+		default:
+			inConfiguration = false
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// logEntryAt returns the log entry around 1-based line n: the last line before it that starts an entry
+// (not indented), up to line n, so a failure shows which logger wrote the line.
+func logEntryAt(content string, n int) string {
+	lines := strings.Split(content, "\n")
+	start := n - 1
+	for start > 0 && strings.HasPrefix(lines[start], " ") {
+		start--
+	}
+	if n-start > 20 {
+		return lines[start] + "\n  ...\n" + lines[n-1]
+	}
+	return strings.Join(lines[start:n], "\n")
+}
+
+// lineContaining returns the 1-based number of the first line of content that holds value, or 0.
+func lineContaining(content, value string) int {
+	index := strings.Index(content, value)
+	if index < 0 {
+		return 0
+	}
+	return strings.Count(content[:index], "\n") + 1
 }
 
 // TestApplicationDeploymentSecretConfigs covers secret_configs_wo on a Kafka Connect cluster: every
@@ -187,7 +245,10 @@ func TestApplicationDeploymentSecretConfigs(t *testing.T) {
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr(secretDeployment, "secret_config_keys.#", "1"),
 					resource.TestCheckNoResourceAttr(secretDeployment, "configs.tf.test.api.token"),
-					secretsNotInState(append(secretValues, "tf-acc-plain-token")...),
+					secretsNotInState(secretValues...),
+					// The old value was a plain config in the step before, so plans and logs showed it
+					// then; only the state must lose it.
+					valuesNotInState("tf-acc-plain-token"),
 					idUnchanged(secretDeployment, &deploymentId),
 				),
 			},
