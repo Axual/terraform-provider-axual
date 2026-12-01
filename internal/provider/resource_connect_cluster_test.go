@@ -12,7 +12,10 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
@@ -378,5 +381,39 @@ func TestVaultPathPattern(t *testing.T) {
 		if got := vaultPathPattern.MatchString(path); got != valid {
 			t.Errorf("%q: match = %v, expected %v", path, got, valid)
 		}
+	}
+}
+
+// An empty string is not the same as a missing value: Platform Manager stores neither, so Read gives null and the
+// apply would fail with "inconsistent result". The schema stops "" at plan time instead.
+func TestConnectClusterSchemaRefusesEmptyStrings(t *testing.T) {
+	s, _ := connectClusterSchema(t)
+	nested := func(parent, name string) schema.StringAttribute {
+		return s.Schema.Attributes[parent].(schema.SingleNestedAttribute).Attributes[name].(schema.StringAttribute)
+	}
+	for _, c := range []struct {
+		parent, name string
+	}{
+		{"connect_api", "username"},
+		{"connect_api", "truststore"},
+		{"vault", "path"},
+		{"vault", "namespace"},
+		{"vault", "approle_path"},
+	} {
+		t.Run(c.parent+"."+c.name, func(t *testing.T) {
+			attribute := nested(c.parent, c.name)
+			var diags diag.Diagnostics
+			for _, v := range attribute.Validators {
+				resp := validator.StringResponse{}
+				v.ValidateString(context.Background(), validator.StringRequest{
+					Path:        path.Root(c.parent).AtName(c.name),
+					ConfigValue: types.StringValue(""),
+				}, &resp)
+				diags.Append(resp.Diagnostics...)
+			}
+			if !diags.HasError() {
+				t.Errorf("%s.%s accepts \"\"", c.parent, c.name)
+			}
+		})
 	}
 }

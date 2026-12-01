@@ -219,7 +219,7 @@ func (r *connectClusterResource) Schema(_ context.Context, _ resource.SchemaRequ
 					"username": schema.StringAttribute{
 						MarkdownDescription: "The user name for `BASIC_AUTH`. At most 255 characters.",
 						Optional:            true,
-						Validators:          []validator.String{stringvalidator.LengthAtMost(connectClusterFieldMaxLength)},
+						Validators:          []validator.String{stringvalidator.LengthBetween(1, connectClusterFieldMaxLength)},
 					},
 					"password": schema.StringAttribute{
 						MarkdownDescription: "The password for `BASIC_AUTH`. Platform Manager stores it in Vault and never returns it.",
@@ -229,6 +229,7 @@ func (r *connectClusterResource) Schema(_ context.Context, _ resource.SchemaRequ
 					"truststore": schema.StringAttribute{
 						MarkdownDescription: "The CA certificates in PEM format that Platform Manager trusts for an `https` `connect_url`.",
 						Optional:            true,
+						Validators:          []validator.String{stringvalidator.LengthAtLeast(1)},
 					},
 				},
 			},
