@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
@@ -267,9 +268,16 @@ func modifyPlanWithSecrets(t *testing.T, pm *secretPM, prior *ApplicationDeploym
 
 // Secrets need a Platform Manager with AXPD-12256 (17.0.0), and a Connector.
 func TestModifyPlanChecksSecretConfigs(t *testing.T) {
-	if resp := modifyPlanWithSecrets(t, &secretPM{version: "16.0.5", appType: "Connector"}, nil); !resp.Diagnostics.HasError() ||
-		!strings.Contains(resp.Diagnostics.Errors()[0].Summary(), "17.0.0") {
+	resp := modifyPlanWithSecrets(t, &secretPM{version: "16.0.5", appType: "Connector"}, nil)
+	if !resp.Diagnostics.HasError() || !strings.Contains(resp.Diagnostics.Errors()[0].Summary(), "17.0.0") {
 		t.Errorf("Platform Manager 16.0.5: diagnostics = %v, want a 17.0.0 error", resp.Diagnostics)
+	}
+	// Terraform prints the source line of the attribute an error points at; the secret_configs_wo line
+	// can hold a secret, so the version error points at no attribute.
+	for _, d := range resp.Diagnostics {
+		if withPath, ok := d.(diag.DiagnosticWithPath); ok && !withPath.Path().Equal(path.Empty()) {
+			t.Errorf("Platform Manager 16.0.5: diagnostic %v points at %s", d, withPath.Path())
+		}
 	}
 	if resp := modifyPlanWithSecrets(t, &secretPM{version: "16.1.0-SNAPSHOT", appType: "Connector"}, nil); resp.Diagnostics.HasError() {
 		t.Errorf("Platform Manager 16.1.0-SNAPSHOT: %v", resp.Diagnostics)
@@ -277,7 +285,7 @@ func TestModifyPlanChecksSecretConfigs(t *testing.T) {
 
 	ksml := deploymentConfig(map[string]string{}, nil, types.Int64Null())
 	ksml.Id, ksml.Type, ksml.Configs, ksml.SecretConfigKeys = types.StringValue("dep1"), types.StringValue("Ksml"), types.MapNull(types.StringType), stringSet()
-	resp := modifyPlanWithSecrets(t, &secretPM{version: "16.1.0-SNAPSHOT", appType: "Ksml"}, &ksml)
+	resp = modifyPlanWithSecrets(t, &secretPM{version: "16.1.0-SNAPSHOT", appType: "Ksml"}, &ksml)
 	if !resp.Diagnostics.HasError() || !strings.Contains(resp.Diagnostics.Errors()[0].Summary(), "only for Connector") {
 		t.Errorf("KSML: diagnostics = %v, want the Connector-only error", resp.Diagnostics)
 	}
@@ -310,15 +318,17 @@ func modifyPlanOnSecrets(t *testing.T, configs map[string]string, secrets map[st
 // so with `secret_configs_wo = {}` or keeps the key as a plain config.
 func TestModifyPlanRefusesDeletingSecretsWithoutSecretConfigs(t *testing.T) {
 	tests := []struct {
-		name    string
-		configs map[string]string
-		secrets map[string]string
-		wantErr bool
+		name     string
+		configs  map[string]string
+		secrets  map[string]string
+		wantErr  bool
+		wantWarn bool
 	}{
-		{"secret_configs_wo left out", map[string]string{"a": "1"}, nil, true},
-		{"secret_configs_wo = {}", map[string]string{"a": "1"}, map[string]string{}, false},
-		{"key kept as a secret", map[string]string{"a": "1"}, map[string]string{"pw": "s"}, false},
-		{"key moved to configs", map[string]string{"a": "1", "pw": "plain"}, nil, false},
+		{"secret_configs_wo left out", map[string]string{"a": "1"}, nil, true, false},
+		{"secret_configs_wo = {}", map[string]string{"a": "1"}, map[string]string{}, false, true},
+		{"key removed from the map", map[string]string{"a": "1"}, map[string]string{"other": "s"}, false, true},
+		{"key kept as a secret", map[string]string{"a": "1"}, map[string]string{"pw": "s"}, false, false},
+		{"key moved to configs", map[string]string{"a": "1", "pw": "plain"}, nil, false, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -328,6 +338,19 @@ func TestModifyPlanRefusesDeletingSecretsWithoutSecretConfigs(t *testing.T) {
 			}
 			if tt.wantErr && !strings.Contains(resp.Diagnostics.Errors()[0].Detail(), `"pw"`) {
 				t.Errorf("error does not name the key: %v", resp.Diagnostics)
+			}
+			// Scenario 8 and the `terraform query` review point: a plan that deletes a stored secret warns.
+			warnings := resp.Diagnostics.Warnings()
+			if (len(warnings) > 0) != tt.wantWarn {
+				t.Fatalf("warnings = %v, want a warning %v", warnings, tt.wantWarn)
+			}
+			if tt.wantWarn && !strings.Contains(warnings[0].Detail(), `"pw"`) {
+				t.Errorf("warning does not name the key: %v", warnings)
+			}
+			for _, d := range resp.Diagnostics {
+				if withPath, ok := d.(diag.DiagnosticWithPath); ok && withPath.Path().Equal(path.Root("secret_configs_wo")) {
+					t.Errorf("diagnostic %v points at secret_configs_wo", d)
+				}
 			}
 		})
 	}

@@ -318,6 +318,7 @@ func (r *applicationDeploymentResource) ModifyPlan(ctx context.Context, req reso
 		if !deploymentIsReplaced(&plan, &state) {
 			warnClearingDeployment(&plan, &state, &resp.Diagnostics)
 			refuseDeletingSecrets(secrets, &plan, &state, &resp.Diagnostics)
+			warnDeletingSecrets(secrets, &state, &resp.Diagnostics)
 			if hasSecrets && !state.Type.IsNull() {
 				resp.Diagnostics.Append(refuseSecretConfigs(state.Type.ValueString(), secretKeysOnly(secrets))...)
 			}
@@ -329,7 +330,8 @@ func (r *applicationDeploymentResource) ModifyPlan(ctx context.Context, req reso
 	if hasSecrets {
 		// An older Platform Manager ignores secretConfigKeys and would store the secrets as plain configs.
 		version, err := r.provider.client.GetPlatformVersion()
-		requirePlatformVersion(&resp.Diagnostics, version, err, path.Root("secret_configs_wo"), "`secret_configs_wo`", 16, 1,
+		// No attribute: Terraform would print the secret_configs_wo source line, which can hold a secret.
+		requirePlatformVersion(&resp.Diagnostics, version, err, path.Empty(), "`secret_configs_wo`", 16, 1,
 			"It would store the secrets as plain configs and return them in every read.")
 		if resp.Diagnostics.HasError() {
 			return

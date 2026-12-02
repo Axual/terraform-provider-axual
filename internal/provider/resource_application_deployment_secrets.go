@@ -105,6 +105,31 @@ func refuseSecretConfigs(deploymentType string, secrets map[string]string) diag.
 	return diags
 }
 
+// warnDeletingSecrets warns when the plan leaves out secret keys the deployment stores: the apply deletes
+// them from the Connector Vault, whether the key is gone or moved to `configs` as a plain value. Platform
+// Manager keeps no copy, so a key dropped by mistake (for example from a configuration that
+// `terraform query` generated) loses its secret. refuseDeletingSecrets already fails the plan when
+// `secret_configs_wo` is not set at all; this covers a set map that lost keys.
+func warnDeletingSecrets(secrets types.Map, state *ApplicationDeploymentResourceData, diags *diag.Diagnostics) {
+	if secrets.IsUnknown() || diags.HasError() {
+		return
+	}
+	var removed []string
+	for key := range setMembers(state.SecretConfigKeys) {
+		if _, kept := secrets.Elements()[key]; !kept {
+			removed = append(removed, fmt.Sprintf("%q", key))
+		}
+	}
+	if len(removed) == 0 {
+		return
+	}
+	slices.Sort(removed)
+	diags.AddWarning("Secrets will be deleted from the Connector Vault",
+		fmt.Sprintf("This apply deletes the secrets %s from the Connector Vault: they are no longer in `secret_configs_wo`. "+
+			"A key moved to `configs` is stored as a plain value instead. Platform Manager keeps no copy, so put the key back in `secret_configs_wo` if this is not intended.",
+			strings.Join(removed, ", ")))
+}
+
 // refuseDeletingSecrets stops a plan that would delete stored secrets only because the configuration
 // does not set `secret_configs_wo`, as after an import or `terraform query`: a key left out of a
 // request deletes its secret in the Vault. `secret_configs_wo = {}` deletes them on purpose, and a key
@@ -123,7 +148,7 @@ func refuseDeletingSecrets(secrets types.Map, plan, state *ApplicationDeployment
 		return
 	}
 	slices.Sort(lost)
-	diags.AddAttributeError(path.Root("secret_configs_wo"), "Missing secret_configs_wo",
+	diags.AddError("Missing secret_configs_wo",
 		fmt.Sprintf("The deployment stores the secrets %s, but secret_configs_wo is not set. This apply would delete them from the Connector Vault. "+
 			"Set them in `secret_configs_wo` (with `secret_configs_wo_version` to send them again), or set `secret_configs_wo = {}` to delete them.",
 			strings.Join(lost, ", ")))
