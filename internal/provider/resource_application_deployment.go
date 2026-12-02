@@ -792,6 +792,16 @@ func (r *applicationDeploymentResource) Update(ctx context.Context, req resource
 		return
 	}
 
+	// A second guard for an irreversible deletion: ModifyPlan refuses it, also when `configs` was
+	// unknown in the first plan (Terraform plans again during apply with the known values). Checked
+	// before anything is stopped or sent.
+	var secretsConfigured types.Map
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("secret_configs_wo"), &secretsConfigured)...)
+	refuseDeletingSecrets(secretsConfigured, &planData, &stateData, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	// Resizing a Flink job is the API's cheap path: a `flink_task_size`-only patch reaches
 	// `saveTaskSizeOnly`, which upserts that one config key without calling Ververica and without
 	// checking the job's live state, so the deployment neither has to be stopped nor restarted.
@@ -1010,7 +1020,9 @@ func createApplicationDeploymentRequestFromData(ctx context.Context, data *Appli
 		Environment: data.Environment.ValueString(),
 		Configs:     configs,
 	}
-	if isConnector(data.Type.ValueString()) {
+	// A Connector without any configs sends neither field: there is nothing to mark, and Platform
+	// Manager refuses secretConfigKeys without configs.
+	if isConnector(data.Type.ValueString()) && len(configs)+len(secrets) > 0 {
 		ApplicationDeploymentRequest.Configs, ApplicationDeploymentRequest.SecretConfigKeys = mergeSecretConfigs(configs, secrets)
 	}
 	// A Connector deployment with no stored target reads back as `axualconnect-<instance>`, which

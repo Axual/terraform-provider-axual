@@ -90,6 +90,18 @@ func TestCreateRequestMergesSecretConfigs(t *testing.T) {
 		t.Errorf("secretConfigKeys = %v (sent %v), want []", keys, sent)
 	}
 
+	// A Connector created without configs sends neither field: Platform Manager refuses
+	// secretConfigKeys without configs, and there is nothing to mark.
+	empty := connectorDeployment(nil)
+	empty.Configs = types.MapNull(types.StringType)
+	request, err = createApplicationDeploymentRequestFromData(ctx, &empty, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if configs, keys, sent := deploymentRequestBody(t, request); sent || configs != nil {
+		t.Errorf("no configs: configs = %v, secretConfigKeys = %v (sent %v), want both left out", configs, keys, sent)
+	}
+
 	ksml := ApplicationDeploymentResourceData{Type: types.StringValue("Ksml"), Definition: types.StringValue("d"),
 		DeploymentSize: types.StringNull(), RestartPolicy: types.StringValue("never"), TargetId: types.StringNull(), TargetVersion: types.StringNull()}
 	request, err = createApplicationDeploymentRequestFromData(ctx, &ksml, nil)

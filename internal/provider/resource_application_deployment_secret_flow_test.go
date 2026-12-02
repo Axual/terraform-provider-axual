@@ -41,8 +41,8 @@ func (pm *secretPM) save(t *testing.T, body map[string]any) {
 		for _, key := range raw {
 			marked[key.(string)] = true
 		}
-	} else {
-		t.Errorf("request without secretConfigKeys: %v", body)
+	} else if body["configs"] != nil {
+		t.Errorf("request with configs but without secretConfigKeys: %v", body)
 	}
 	plain, secrets := map[string]string{}, map[string]string{}
 	for key, value := range configs {
@@ -106,6 +106,12 @@ func (pm *secretPM) handler(t *testing.T) http.HandlerFunc {
 				t.Errorf("request body %s: %v", raw, err)
 			}
 			pm.requests = append(pm.requests, body)
+			// ConnectorConfigSecretService.applyRequest refuses secret marks without configs.
+			if _, marks := body["secretConfigKeys"]; marks && body["configs"] == nil {
+				w.WriteHeader(http.StatusBadRequest)
+				reply(map[string]string{"message": "secretConfigKeys can only be sent together with configs"})
+				return
+			}
 			pm.save(t, body)
 			if r.Method == http.MethodPost {
 				w.Header().Set("Location", "/application_deployments/dep1")
@@ -240,8 +246,8 @@ func TestDeploymentSecretConfigsLifecycle(t *testing.T) {
 		t.Errorf("refresh changed configs %v or keys %v; want %v and %v", read.Configs, read.SecretConfigKeys, state.Configs, state.SecretConfigKeys)
 	}
 
-	// Removing the key leaves it out of the PATCH, so Platform Manager deletes it.
-	state = update(read, deploymentConfig(map[string]string{"a": "2"}, nil, types.Int64Null()))
+	// Removing the key (`secret_configs_wo = {}`) leaves it out of the PATCH, so Platform Manager deletes it.
+	state = update(read, deploymentConfig(map[string]string{"a": "2"}, map[string]string{}, types.Int64Null()))
 	if configs, keys := pm.lastRequest(t); configs["pw"] != nil || len(keys) != 0 {
 		t.Errorf("PATCH configs %v, secretConfigKeys %v; want pw left out and []", configs, keys)
 	}
@@ -356,5 +362,61 @@ func TestModifyPlanRefusesDeletingSecretsWithoutSecretConfigs(t *testing.T) {
 	}
 	if resp := modifyPlanOnSecrets(t, map[string]string{"a": "1"}, nil); resp.Diagnostics.HasError() {
 		t.Errorf("no stored secrets: %v", resp.Diagnostics)
+	}
+}
+
+// A Connector deployment created without configs, as before secret_configs_wo: Platform Manager
+// refuses secretConfigKeys without configs, so the create sends neither.
+func TestDeploymentCreateWithoutConfigs(t *testing.T) {
+	ctx := context.Background()
+	pm := &secretPM{version: "16.1.0-SNAPSHOT", appType: "Connector"}
+	r := &applicationDeploymentResource{provider: AxualProvider{client: fakePM(t, pm.handler(t))}}
+	config := deploymentConfig(nil, nil, types.Int64Null())
+	config.Configs = types.MapNull(types.StringType)
+	plan := plannedFrom(config, nil)
+	planned := stateFor(t, r, &plan)
+	resp := resource.CreateResponse{State: emptyState(t, r)}
+	r.Create(ctx, resource.CreateRequest{Config: configFor(t, r, &config), Plan: tfsdk.Plan{Schema: planned.Schema, Raw: planned.Raw}}, &resp)
+	if resp.Diagnostics.HasError() {
+		t.Fatalf("Create: %v", resp.Diagnostics)
+	}
+	if _, marks := pm.requests[0]["secretConfigKeys"]; marks {
+		t.Errorf("POST %v, want no secretConfigKeys", pm.requests[0])
+	}
+}
+
+// Update checks again what ModifyPlan refuses: a stored secret is never deleted only because
+// secret_configs_wo is not set.
+func TestUpdateRefusesDeletingSecretsWithoutSecretConfigs(t *testing.T) {
+	ctx := context.Background()
+	pm := &secretPM{version: "16.1.0-SNAPSHOT", appType: "Connector",
+		plain: map[string]string{"a": "1"}, secrets: map[string]string{"pw": "stored-secret"}}
+	r := &applicationDeploymentResource{provider: AxualProvider{client: fakePM(t, pm.handler(t))}}
+	prior := deploymentConfig(map[string]string{"a": "1"}, nil, types.Int64Null())
+	prior.Id, prior.Type, prior.SecretConfigKeys = types.StringValue("dep1"), types.StringValue("Connector"), stringSet("pw")
+
+	update := func(config ApplicationDeploymentResourceData) resource.UpdateResponse {
+		t.Helper()
+		plan := plannedFrom(config, &prior)
+		planned := stateFor(t, r, &plan)
+		resp := resource.UpdateResponse{State: stateFor(t, r, &prior)}
+		r.Update(ctx, resource.UpdateRequest{Config: configFor(t, r, &config), Plan: tfsdk.Plan{Schema: planned.Schema, Raw: planned.Raw}, State: stateFor(t, r, &prior)}, &resp)
+		return resp
+	}
+
+	resp := update(deploymentConfig(map[string]string{"a": "2"}, nil, types.Int64Null()))
+	if !resp.Diagnostics.HasError() || resp.Diagnostics.Errors()[0].Summary() != "Missing secret_configs_wo" {
+		t.Fatalf("diagnostics = %v, want Missing secret_configs_wo", resp.Diagnostics)
+	}
+	if len(pm.requests) != 0 || pm.secrets["pw"] != "stored-secret" {
+		t.Errorf("requests %v, stored secrets %v; want no request and the secret kept", pm.requests, pm.secrets)
+	}
+
+	// `secret_configs_wo = {}` deletes it on purpose.
+	if resp := update(deploymentConfig(map[string]string{"a": "2"}, map[string]string{}, types.Int64Null())); resp.Diagnostics.HasError() {
+		t.Fatalf("secret_configs_wo = {}: %v", resp.Diagnostics)
+	}
+	if _, ok := pm.secrets["pw"]; ok {
+		t.Errorf("stored secrets %v, want pw deleted", pm.secrets)
 	}
 }
