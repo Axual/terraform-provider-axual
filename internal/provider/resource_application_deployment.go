@@ -317,8 +317,9 @@ func (r *applicationDeploymentResource) ModifyPlan(ctx context.Context, req reso
 		resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 		if !deploymentIsReplaced(&plan, &state) {
 			warnClearingDeployment(&plan, &state, &resp.Diagnostics)
-			refuseDeletingSecrets(secrets, &plan, &state, &resp.Diagnostics)
-			warnDeletingSecrets(secrets, &state, &resp.Diagnostics)
+			if !warnMissingSecretConfigs(secrets, &plan, &state, &resp.Diagnostics) {
+				warnDeletingSecrets(secrets, &state, &resp.Diagnostics)
+			}
 			if hasSecrets && !state.Type.IsNull() {
 				resp.Diagnostics.Append(refuseSecretConfigs(state.Type.ValueString(), secretKeysOnly(secrets))...)
 			}
@@ -792,8 +793,7 @@ func (r *applicationDeploymentResource) Update(ctx context.Context, req resource
 		return
 	}
 
-	// A second guard for an irreversible deletion: ModifyPlan refuses it, also when `configs` was
-	// unknown in the first plan (Terraform plans again during apply with the known values). Checked
+	// An irreversible deletion: ModifyPlan only warns, so that -replace and destroy work. Checked
 	// before anything is stopped or sent.
 	var secretsConfigured types.Map
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("secret_configs_wo"), &secretsConfigured)...)

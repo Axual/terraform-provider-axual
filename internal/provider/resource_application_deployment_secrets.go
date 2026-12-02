@@ -107,9 +107,8 @@ func refuseSecretConfigs(deploymentType string, secrets map[string]string) diag.
 
 // warnDeletingSecrets warns when the plan leaves out secret keys the deployment stores: the apply deletes
 // them from the Connector Vault, whether the key is gone or moved to `configs` as a plain value. Platform
-// Manager keeps no copy, so a key dropped by mistake (for example from a configuration that
-// `terraform query` generated) loses its secret. refuseDeletingSecrets already fails the plan when
-// `secret_configs_wo` is not set at all; this covers a set map that lost keys.
+// Manager keeps no copy, so a key dropped by mistake loses its secret. warnMissingSecretConfigs covers a
+// configuration without `secret_configs_wo` whose stored secrets are not all in `configs`.
 func warnDeletingSecrets(secrets types.Map, state *ApplicationDeploymentResourceData, diags *diag.Diagnostics) {
 	if secrets.IsUnknown() || diags.HasError() {
 		return
@@ -130,13 +129,13 @@ func warnDeletingSecrets(secrets types.Map, state *ApplicationDeploymentResource
 			strings.Join(removed, ", ")))
 }
 
-// refuseDeletingSecrets stops a plan that would delete stored secrets only because the configuration
-// does not set `secret_configs_wo`, as after an import or `terraform query`: a key left out of a
-// request deletes its secret in the Vault. `secret_configs_wo = {}` deletes them on purpose, and a key
-// moved to `configs` is stored as a plain value instead.
-func refuseDeletingSecrets(secrets types.Map, plan, state *ApplicationDeploymentResourceData, diags *diag.Diagnostics) {
+// missingSecretConfigs lists, quoted and sorted, the stored secrets that an update would delete only
+// because the configuration does not set `secret_configs_wo`, as after an import or `terraform query`:
+// a key left out of a request deletes its secret in the Vault. `secret_configs_wo = {}` deletes them on
+// purpose, and a key moved to `configs` is stored as a plain value instead.
+func missingSecretConfigs(secrets types.Map, plan, state *ApplicationDeploymentResourceData) []string {
 	if !secrets.IsNull() || plan.Configs.IsUnknown() {
-		return
+		return nil
 	}
 	var lost []string
 	for key := range setMembers(state.SecretConfigKeys) {
@@ -144,15 +143,35 @@ func refuseDeletingSecrets(secrets types.Map, plan, state *ApplicationDeployment
 			lost = append(lost, fmt.Sprintf("%q", key))
 		}
 	}
-	if len(lost) == 0 {
-		return
-	}
 	slices.Sort(lost)
-	diags.AddError("Missing secret_configs_wo",
-		fmt.Sprintf("The deployment stores the secrets %s, but secret_configs_wo is not set. This apply would delete them from the Connector Vault. "+
-			"Set them in `secret_configs_wo` (with `secret_configs_wo_version` to send them again), or set `secret_configs_wo = {}` to delete them. "+
-			"`terraform destroy` plans the configuration first, so this also stops a destroy: to destroy the deployment as it is, run `terraform destroy -refresh=false`.",
-			strings.Join(lost, ", ")))
+	return lost
+}
+
+func missingSecretConfigsDetail(lost []string) string {
+	return fmt.Sprintf("The deployment stores the secrets %s, but secret_configs_wo is not set. This apply would delete them from the Connector Vault. "+
+		"Set them in `secret_configs_wo` (with `secret_configs_wo_version` to send them again), or set `secret_configs_wo = {}` to delete them.",
+		strings.Join(lost, ", "))
+}
+
+// warnMissingSecretConfigs warns in the plan and reports whether it did. Like warnClearingDeployment it
+// is not an error: ModifyPlan also runs for a -replace and before a destroy, and both must work.
+// refuseDeletingSecrets in Update stops the change itself.
+func warnMissingSecretConfigs(secrets types.Map, plan, state *ApplicationDeploymentResourceData, diags *diag.Diagnostics) bool {
+	lost := missingSecretConfigs(secrets, plan, state)
+	if len(lost) == 0 {
+		return false
+	}
+	diags.AddWarning("Missing secret_configs_wo",
+		"Unless this plan replaces or destroys the deployment, the apply will fail. "+missingSecretConfigsDetail(lost))
+	return true
+}
+
+// refuseDeletingSecrets stops an update that would delete stored secrets only because the configuration
+// does not set `secret_configs_wo`. It runs before any request, so the deployment keeps its secrets.
+func refuseDeletingSecrets(secrets types.Map, plan, state *ApplicationDeploymentResourceData, diags *diag.Diagnostics) {
+	if lost := missingSecretConfigs(secrets, plan, state); len(lost) > 0 {
+		diags.AddError("Missing secret_configs_wo", missingSecretConfigsDetail(lost))
+	}
 }
 
 // secretConfigsToSend returns the secret values for an update. A secret Platform Manager already

@@ -207,11 +207,17 @@ func TestApplicationDeploymentSecretConfigs(t *testing.T) {
 				Config:                  files("secret_add_key.tf"),
 			},
 			{
-				// Adopting the deployment without its secrets stops the plan instead of deleting them.
+				// Adopting the deployment without its secrets: the plan warns, and the apply stops before
+				// any request instead of deleting them.
 				SkipFunc:    SkipStepBefore(16, 1, "secret_configs_wo"),
 				Config:      files("secret_missing.tf"),
-				PlanOnly:    true,
 				ExpectError: regexp.MustCompile(`Missing secret_configs_wo`),
+			},
+			{
+				// The refused apply kept the state: the configuration with the secrets plans no change.
+				SkipFunc: SkipStepBefore(16, 1, "secret_configs_wo"),
+				Config:   files("secret_add_key.tf"),
+				PlanOnly: true,
 			},
 			{
 				// Scenario 11: a key in both maps fails at plan time, naming it.
@@ -251,6 +257,13 @@ func TestApplicationDeploymentSecretConfigs(t *testing.T) {
 					valuesNotInState("tf-acc-plain-token"),
 					idUnchanged(secretDeployment, &deploymentId),
 				),
+			},
+			{
+				// terraform destroy works under a configuration without the secrets: the plan before
+				// the destroy only warns.
+				SkipFunc: SkipStepBefore(16, 1, "secret_configs_wo"),
+				Config:   files("secret_missing.tf"),
+				Destroy:  true,
 			},
 		},
 	})

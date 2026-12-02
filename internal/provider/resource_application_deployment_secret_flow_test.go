@@ -320,37 +320,39 @@ func modifyPlanOnSecrets(t *testing.T, configs map[string]string, secrets map[st
 }
 
 // A deployment that stores secrets, under a configuration without secret_configs_wo (after an import
-// or `terraform query`), would lose them in the Vault: the plan stops, unless the configuration says
-// so with `secret_configs_wo = {}` or keeps the key as a plain config.
-func TestModifyPlanRefusesDeletingSecretsWithoutSecretConfigs(t *testing.T) {
+// or `terraform query`), would lose them in the Vault. The plan warns, like a missing `configs`: an
+// error would also stop `terraform apply -replace` and `terraform destroy`. Update refuses the change.
+func TestModifyPlanWarnsDeletingSecretsWithoutSecretConfigs(t *testing.T) {
 	tests := []struct {
-		name     string
-		configs  map[string]string
-		secrets  map[string]string
-		wantErr  bool
-		wantWarn bool
+		name        string
+		configs     map[string]string
+		secrets     map[string]string
+		warnSummary string
 	}{
-		{"secret_configs_wo left out", map[string]string{"a": "1"}, nil, true, false},
-		{"secret_configs_wo = {}", map[string]string{"a": "1"}, map[string]string{}, false, true},
-		{"key removed from the map", map[string]string{"a": "1"}, map[string]string{"other": "s"}, false, true},
-		{"key kept as a secret", map[string]string{"a": "1"}, map[string]string{"pw": "s"}, false, false},
-		{"key moved to configs", map[string]string{"a": "1", "pw": "plain"}, nil, false, true},
+		{"secret_configs_wo left out", map[string]string{"a": "1"}, nil, "Missing secret_configs_wo"},
+		{"secret_configs_wo = {}", map[string]string{"a": "1"}, map[string]string{}, "Secrets will be deleted from the Connector Vault"},
+		{"key removed from the map", map[string]string{"a": "1"}, map[string]string{"other": "s"}, "Secrets will be deleted from the Connector Vault"},
+		{"key kept as a secret", map[string]string{"a": "1"}, map[string]string{"pw": "s"}, ""},
+		{"key moved to configs", map[string]string{"a": "1", "pw": "plain"}, nil, "Secrets will be deleted from the Connector Vault"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			resp := modifyPlanOnSecrets(t, tt.configs, tt.secrets, "pw")
-			if resp.Diagnostics.HasError() != tt.wantErr {
-				t.Fatalf("diagnostics = %v, want error %v", resp.Diagnostics, tt.wantErr)
+			if resp.Diagnostics.HasError() {
+				t.Fatalf("diagnostics = %v, want no error", resp.Diagnostics)
 			}
-			if tt.wantErr && !strings.Contains(resp.Diagnostics.Errors()[0].Detail(), `"pw"`) {
-				t.Errorf("error does not name the key: %v", resp.Diagnostics)
-			}
-			// Scenario 8 and the `terraform query` review point: a plan that deletes a stored secret warns.
+			// Scenario 8 and the `terraform query` review point: a plan that deletes a stored secret warns, once.
 			warnings := resp.Diagnostics.Warnings()
-			if (len(warnings) > 0) != tt.wantWarn {
-				t.Fatalf("warnings = %v, want a warning %v", warnings, tt.wantWarn)
+			if tt.warnSummary == "" {
+				if len(warnings) > 0 {
+					t.Fatalf("warnings = %v, want none", warnings)
+				}
+				return
 			}
-			if tt.wantWarn && !strings.Contains(warnings[0].Detail(), `"pw"`) {
+			if len(warnings) != 1 || warnings[0].Summary() != tt.warnSummary {
+				t.Fatalf("warnings = %v, want one %q", warnings, tt.warnSummary)
+			}
+			if !strings.Contains(warnings[0].Detail(), `"pw"`) {
 				t.Errorf("warning does not name the key: %v", warnings)
 			}
 			for _, d := range resp.Diagnostics {
@@ -407,10 +409,6 @@ func TestUpdateRefusesDeletingSecretsWithoutSecretConfigs(t *testing.T) {
 	resp := update(deploymentConfig(map[string]string{"a": "2"}, nil, types.Int64Null()))
 	if !resp.Diagnostics.HasError() || resp.Diagnostics.Errors()[0].Summary() != "Missing secret_configs_wo" {
 		t.Fatalf("diagnostics = %v, want Missing secret_configs_wo", resp.Diagnostics)
-	}
-	// `terraform destroy` plans the configuration first, so this error also stops a destroy.
-	if detail := resp.Diagnostics.Errors()[0].Detail(); !strings.Contains(detail, "terraform destroy -refresh=false") {
-		t.Errorf("detail = %q, want the terraform destroy -refresh=false hint", detail)
 	}
 	if len(pm.requests) != 0 || pm.secrets["pw"] != "stored-secret" {
 		t.Errorf("requests %v, stored secrets %v; want no request and the secret kept", pm.requests, pm.secrets)

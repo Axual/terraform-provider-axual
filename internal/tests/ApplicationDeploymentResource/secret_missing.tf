@@ -1,5 +1,5 @@
-# The configuration of an imported deployment, without its secrets: the plan stops instead of
-# deleting them from the Vault.
+# The configuration of an imported deployment, without its secrets: the plan warns, and the apply
+# stops instead of deleting them from the Vault. terraform destroy still works.
 resource "axual_application_deployment" "secret" {
   application    = axual_application.secret.id
   environment    = axual_environment.secret.id
