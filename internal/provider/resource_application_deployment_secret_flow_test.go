@@ -408,6 +408,10 @@ func TestUpdateRefusesDeletingSecretsWithoutSecretConfigs(t *testing.T) {
 	if !resp.Diagnostics.HasError() || resp.Diagnostics.Errors()[0].Summary() != "Missing secret_configs_wo" {
 		t.Fatalf("diagnostics = %v, want Missing secret_configs_wo", resp.Diagnostics)
 	}
+	// `terraform destroy` plans the configuration first, so this error also stops a destroy.
+	if detail := resp.Diagnostics.Errors()[0].Detail(); !strings.Contains(detail, "terraform destroy -refresh=false") {
+		t.Errorf("detail = %q, want the terraform destroy -refresh=false hint", detail)
+	}
 	if len(pm.requests) != 0 || pm.secrets["pw"] != "stored-secret" {
 		t.Errorf("requests %v, stored secrets %v; want no request and the secret kept", pm.requests, pm.secrets)
 	}

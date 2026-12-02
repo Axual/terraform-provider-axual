@@ -150,7 +150,8 @@ func refuseDeletingSecrets(secrets types.Map, plan, state *ApplicationDeployment
 	slices.Sort(lost)
 	diags.AddError("Missing secret_configs_wo",
 		fmt.Sprintf("The deployment stores the secrets %s, but secret_configs_wo is not set. This apply would delete them from the Connector Vault. "+
-			"Set them in `secret_configs_wo` (with `secret_configs_wo_version` to send them again), or set `secret_configs_wo = {}` to delete them.",
+			"Set them in `secret_configs_wo` (with `secret_configs_wo_version` to send them again), or set `secret_configs_wo = {}` to delete them. "+
+			"`terraform destroy` plans the configuration first, so this also stops a destroy: to destroy the deployment as it is, run `terraform destroy -refresh=false`.",
 			strings.Join(lost, ", ")))
 }
 
