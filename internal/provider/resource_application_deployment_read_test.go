@@ -14,10 +14,12 @@ func readDeploymentAgainst(t *testing.T, handler http.HandlerFunc) resource.Read
 	t.Helper()
 	r := &applicationDeploymentResource{provider: AxualProvider{client: fakePM(t, handler)}}
 	state := stateFor(t, r, &ApplicationDeploymentResourceData{
-		Id:          types.StringValue("dep1"),
-		Application: types.StringValue("app1"),
-		Environment: types.StringValue("env1"),
-		Configs:     types.MapNull(types.StringType),
+		Id:               types.StringValue("dep1"),
+		Application:      types.StringValue("app1"),
+		Environment:      types.StringValue("env1"),
+		Configs:          types.MapNull(types.StringType),
+		SecretConfigsWo:  types.MapNull(types.StringType),
+		SecretConfigKeys: types.SetNull(types.StringType),
 	})
 
 	resp := resource.ReadResponse{State: state}

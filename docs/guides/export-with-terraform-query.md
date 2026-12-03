@@ -151,7 +151,10 @@ in the Terraform state only.
     exported.
   - `axual_application_deployment`: `configs` (a connector's config). Until you fill it in, the plan
     warns and the apply stops with `Missing configs` before it changes anything, because applying
-    `null` would remove it on the platform and stop the deployment. `definition` (KSML) and `sql_script` (Flink) are exported.
+    `null` would remove it on the platform and stop the deployment. Stored connector secrets are
+    not exported either: generated configuration has `secret_configs_wo = null # sensitive`. Fill it
+    in, or the apply stops with `Missing secret_configs_wo` instead of deleting them.
+    `definition` (KSML) and `sql_script` (Flink) are exported.
   - `axual_application_credential`: the password is never returned. A credential applied to another
     environment or installation is a new credential with a new password.
 - **Schema versions**: Terraform writes a JSON body with `jsonencode(...)`, which changes only

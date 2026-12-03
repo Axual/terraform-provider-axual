@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -28,9 +30,10 @@ import (
 
 // Ensure the implementation satisfies the expected interfaces
 var (
-	_ resource.Resource                = &applicationDeploymentResource{}
-	_ resource.ResourceWithImportState = &applicationDeploymentResource{}
-	_ resource.ResourceWithModifyPlan  = &applicationDeploymentResource{}
+	_ resource.Resource                   = &applicationDeploymentResource{}
+	_ resource.ResourceWithImportState    = &applicationDeploymentResource{}
+	_ resource.ResourceWithModifyPlan     = &applicationDeploymentResource{}
+	_ resource.ResourceWithValidateConfig = &applicationDeploymentResource{}
 )
 
 // NewApplicationDeploymentResource creates a new application deployment resource
@@ -107,7 +110,19 @@ type ApplicationDeploymentResourceData struct {
 	SqlScript         types.String `tfsdk:"sql_script"`
 	GenerateTablesSql types.Bool   `tfsdk:"generate_tables_sql"`
 	Autostart         types.Bool   `tfsdk:"autostart"`
+	// SecretConfigsWo is write-only: always null in the plan and the state, read it from the config.
+	SecretConfigsWo        types.Map   `tfsdk:"secret_configs_wo"`
+	SecretConfigsWoVersion types.Int64 `tfsdk:"secret_configs_wo_version"`
+	SecretConfigKeys       types.Set   `tfsdk:"secret_config_keys"`
 }
+
+// secretConfigMask is what Platform Manager returns for a stored secret, and what a client sends back
+// to keep it unchanged.
+const secretConfigMask = "*****"
+
+// secretConfigKeyPattern is a key Platform Manager accepts as a secret: not empty, and without ':',
+// '{', '}', '$' or whitespace, which would break the Vault reference it is stored under.
+var secretConfigKeyPattern = regexp.MustCompile(`^[^:{}$\s]+$`)
 
 func (r *applicationDeploymentResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
 	resp.TypeName = req.ProviderTypeName + "_application_deployment"
@@ -143,10 +158,33 @@ func (r *applicationDeploymentResource) Schema(ctx context.Context, req resource
 				},
 			},
 			"configs": schema.MapAttribute{
-				MarkdownDescription: "Connector config for Application Deployment. Required for Connector deployments. This field is Sensitive and will not be displayed in server log outputs when using Terraform commands. All available application plugin class names, plugin types and plugin configs are listed here in API- `GET: /api/connect_plugins?page=0&size=9999&sort=pluginClass` and in Axual Connect Docs: https://docs.axual.io/connect/Axual-Connect/connect-plugins-catalog/connect-plugins-catalog.html. Once set, it cannot be left out; use `{}` to remove all configs (Platform Manager 16.0.0 or later).",
+				MarkdownDescription: "Connector config for Application Deployment. Required for Connector deployments. This field is Sensitive and will not be displayed in server log outputs when using Terraform commands, but its values are kept in the state: put secrets in `secret_configs_wo` instead (Platform Manager 17.0.0 or later). All available application plugin class names, plugin types and plugin configs are listed here in API- `GET: /api/connect_plugins?page=0&size=9999&sort=pluginClass` and in Axual Connect Docs: https://docs.axual.io/connect/Axual-Connect/connect-plugins-catalog/connect-plugins-catalog.html. Once set, it cannot be left out; use `{}` to remove all configs (Platform Manager 16.0.0 or later).",
 				Optional:            true,
+				// Stays sensitive until Platform Manager 17 is the LTS release: docs/adr/0002-deployment-configs-stay-sensitive.md.
+				Sensitive:   true,
+				ElementType: types.StringType,
+			},
+			"secret_configs_wo": schema.MapAttribute{
+				MarkdownDescription: "Connector configs that Platform Manager stores as secrets in the Connector Vault of the deployment's Kafka Connect cluster. Write-only: the values never reach the plan or the state, so Terraform 1.11 or later is required. " +
+					"Terraform sends them on create, when a key is added, and when `secret_configs_wo_version` changes; otherwise it asks Platform Manager to keep the stored values. A secret changed outside Terraform is not detected. " +
+					"Removing a key deletes the secret. A key may not also be set in `configs`. Only for Connector deployments on a registered Kafka Connect cluster (`target_id` set), and needs Platform Manager 17.0.0 or later.",
+				Optional:    true,
+				WriteOnly:   true,
+				Sensitive:   true,
+				ElementType: types.StringType,
+				Validators:  []validator.Map{secretConfigsValidator{}},
+			},
+			"secret_configs_wo_version": schema.Int64Attribute{
+				MarkdownDescription: "Change this number to send the values of `secret_configs_wo` again, for example after rotating a secret. Without a change, Platform Manager keeps the stored values.",
+				Optional:            true,
+				Validators: []validator.Int64{
+					int64validator.AlsoRequires(path.MatchRoot("secret_configs_wo")),
+				},
+			},
+			"secret_config_keys": schema.SetAttribute{
+				MarkdownDescription: "The keys Platform Manager stores as secrets, the keys of `secret_configs_wo`. Only the key names, never the values.",
+				Computed:            true,
 				ElementType:         types.StringType,
-				Sensitive:           true,
 			},
 			"definition": schema.StringAttribute{
 				MarkdownDescription: "KSML definition for Application Deployment. Required for KSML deployments. Once set, it cannot be left out.",
@@ -259,7 +297,15 @@ func (m deploymentTypePlanModifier) PlanModifyString(ctx context.Context, req pl
 // ModifyPlan runs refuseClearingDeployment and refuses autostart = true on a Kafka Connect target.
 // The autostart check needs the application to exist; otherwise Create and Update refuse it.
 func (r *applicationDeploymentResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
-	if req.Plan.Raw.IsNull() || r.provider.client == nil {
+	if req.Plan.Raw.IsNull() {
+		return
+	}
+	// secret_configs_wo is write-only, so a changed key set alone shows no diff. Planning its keys
+	// here does: adding a key sends it, removing one deletes the secret.
+	var secrets types.Map
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("secret_configs_wo"), &secrets)...)
+	resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("secret_config_keys"), plannedSecretConfigKeys(secrets))...)
+	if resp.Diagnostics.HasError() || r.provider.client == nil {
 		return
 	}
 	var plan ApplicationDeploymentResourceData
@@ -267,12 +313,34 @@ func (r *applicationDeploymentResource) ModifyPlan(ctx context.Context, req reso
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	hasSecrets := !secrets.IsNull() && !secrets.IsUnknown() && len(secrets.Elements()) > 0
+	storedSecrets := map[string]bool{}
 	if !req.State.Raw.IsNull() {
 		var state ApplicationDeploymentResourceData
 		resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+		storedSecrets = setMembers(state.SecretConfigKeys)
 		if !deploymentIsReplaced(&plan, &state) {
 			warnClearingDeployment(&plan, &state, &resp.Diagnostics)
+			if !warnMissingSecretConfigs(secrets, &plan, &state, &resp.Diagnostics) {
+				warnDeletingSecrets(secrets, &state, &resp.Diagnostics)
+			}
+			if hasSecrets && !state.Type.IsNull() {
+				resp.Diagnostics.Append(refuseSecretConfigs(state.Type.ValueString(), secretKeysOnly(secrets))...)
+			}
 		}
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	}
+	if hasSecrets {
+		// An older Platform Manager ignores secretConfigKeys and would store the secrets as plain configs.
+		version, err := r.provider.client.GetPlatformVersion()
+		// No attribute: Terraform would print the secret_configs_wo source line, which can hold a secret.
+		requirePlatformVersion(&resp.Diagnostics, version, err, path.Empty(), "`secret_configs_wo`", 16, 1,
+			"It would store the secrets as plain configs and return them in every read.")
+		var configuredTarget types.String
+		resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("target_id"), &configuredTarget)...)
+		refuseSecretsOffKafkaConnect(plan.TargetId, configuredTarget, secrets, storedSecrets, &resp.Diagnostics)
 		if resp.Diagnostics.HasError() {
 			return
 		}
@@ -296,6 +364,30 @@ func (r *applicationDeploymentResource) ModifyPlan(ctx context.Context, req reso
 	}
 }
 
+// ValidateConfig refuses a key set in both `configs` and `secret_configs_wo`: the request merges the
+// two maps, so one of the values would be lost.
+func (r *applicationDeploymentResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	var configs, secrets types.Map
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("configs"), &configs)...)
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("secret_configs_wo"), &secrets)...)
+	if resp.Diagnostics.HasError() || configs.IsNull() || configs.IsUnknown() || secrets.IsNull() || secrets.IsUnknown() {
+		return
+	}
+	var both []string
+	for key := range secrets.Elements() {
+		if _, ok := configs.Elements()[key]; ok {
+			both = append(both, fmt.Sprintf("%q", key))
+		}
+	}
+	if len(both) > 0 {
+		sort.Strings(both)
+		// No attribute, for the reason given on secretConfigsValidator: either line can hold a secret.
+		resp.Diagnostics.AddError("Config key in both configs and secret_configs_wo",
+			fmt.Sprintf("%s is set in both `configs` and `secret_configs_wo`. Keep each key in one of them: `secret_configs_wo` for a secret, `configs` for a plain value.",
+				strings.Join(both, ", ")))
+	}
+}
+
 func (r *applicationDeploymentResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var data ApplicationDeploymentResourceData
 
@@ -314,6 +406,13 @@ func (r *applicationDeploymentResource) Create(ctx context.Context, req resource
 
 	// Set the type based on the application's type
 	data.Type = types.StringValue(application.ApplicationType)
+
+	secrets, secretDiags := configuredSecretConfigs(ctx, req.Config)
+	resp.Diagnostics.Append(secretDiags...)
+	resp.Diagnostics.Append(refuseSecretConfigs(data.Type.ValueString(), secrets)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 
 	// A FLINK_SQL deployment without SQL is rejected here rather than created: the API accepts it
 	// and then never offers a START action, leaving a created-but-unstartable deployment behind.
@@ -349,7 +448,7 @@ func (r *applicationDeploymentResource) Create(ctx context.Context, req resource
 	}
 
 	// We create Application Deployment
-	ApplicationDeploymentRequest, err := createApplicationDeploymentRequestFromData(ctx, &data)
+	ApplicationDeploymentRequest, err := createApplicationDeploymentRequestFromData(ctx, &data, secrets)
 	if err != nil {
 		resp.Diagnostics.AddError("Error creating request struct for application deployment resource", fmt.Sprintf("Error message: %s", err.Error()))
 		return
@@ -391,6 +490,9 @@ func (r *applicationDeploymentResource) Create(ctx context.Context, req resource
 	// stores them - or an apply that does not reach the re-read below fails the consistency check.
 	plannedSqlScript, plannedDeploymentSize, plannedGenerateTablesSql := data.SqlScript, data.DeploymentSize, data.GenerateTablesSql
 	mapApplicationDeploymentByIdResponseToData(ctx, &data, createdDeployment)
+	// The response masks the secrets; never let one reach the state, even if Platform Manager did not
+	// list it as a secret.
+	data.Configs = withoutKeys(data.Configs, secrets)
 	if isFlinkSQL(data.Type.ValueString()) {
 		// `deployment_size` and `generate_tables_sql` are Computed, so an unset one is unknown in the
 		// plan; only a known value may be carried over, the rest stays as the response mapped it.
@@ -582,12 +684,11 @@ type clearingProblem struct{ attribute, summary, detail string }
 // configuration that leaves them out would remove them and stop the deployment.
 func clearingDeploymentProblems(plan, state *ApplicationDeploymentResourceData) []clearingProblem {
 	const howTo = "Set it. To delete the deployment, set it again or remove the resource block, then apply or destroy."
-	const configsHowTo = "Set it. Configuration from `terraform query` leaves it out, because it is sensitive. To delete the deployment, set it again or remove the resource block, then apply or destroy."
 	var problems []clearingProblem
 	if plan.Configs.IsNull() && len(state.Configs.Elements()) > 0 {
 		problems = append(problems, clearingProblem{"configs", "Missing configs",
 			"configs is not set, but the deployment has configs. This apply would remove them and stop the deployment. " +
-				configsHowTo + " To remove all configs, set `configs = {}` (Platform Manager 16.0.0 or later)."})
+				howTo + " To remove all configs, set `configs = {}` (Platform Manager 16.0.0 or later)."})
 	}
 	if plan.Definition.IsNull() && state.Definition.ValueString() != "" {
 		problems = append(problems, clearingProblem{"definition", "Missing definition",
@@ -698,6 +799,15 @@ func (r *applicationDeploymentResource) Update(ctx context.Context, req resource
 		return
 	}
 
+	// An irreversible deletion: ModifyPlan only warns, so that -replace and destroy work. Checked
+	// before anything is stopped or sent.
+	var secretsConfigured types.Map
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("secret_configs_wo"), &secretsConfigured)...)
+	refuseDeletingSecrets(secretsConfigured, &planData, &stateData, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	// Resizing a Flink job is the API's cheap path: a `flink_task_size`-only patch reaches
 	// `saveTaskSizeOnly`, which upserts that one config key without calling Ververica and without
 	// checking the job's live state, so the deployment neither has to be stopped nor restarted.
@@ -759,7 +869,12 @@ func (r *applicationDeploymentResource) Update(ctx context.Context, req resource
 		}
 	}
 
-	ApplicationDeploymentUpdateRequest, err := createApplicationUpdateDeploymentRequestFromData(ctx, &planData, &stateData)
+	secrets, secretDiags := configuredSecretConfigs(ctx, req.Config)
+	resp.Diagnostics.Append(secretDiags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	ApplicationDeploymentUpdateRequest, err := createApplicationUpdateDeploymentRequestFromData(ctx, &planData, &stateData, secrets)
 	if err != nil {
 		resp.Diagnostics.AddError("Error creating request struct for application deployment resource", fmt.Sprintf("Error message: %s", err.Error()))
 		return
@@ -844,7 +959,8 @@ func mapApplicationDeploymentByApplicationAndEnvironmentResponseToData(
 		data.Application = types.StringValue(applicationDeploymentResponse.Embedded.ApplicationDeploymentResponses[0].Embedded.Application.Uid)
 		mapTargetIdToData(data, applicationDeploymentResponse.Embedded.ApplicationDeploymentResponses[0].TargetId)
 		mapTargetVersionToData(data, applicationDeploymentResponse.Embedded.ApplicationDeploymentResponses[0].TargetVersion)
-		mapResponseConfigsToData(ctx, data, applicationDeploymentResponse.Embedded.ApplicationDeploymentResponses[0].Embedded.Application.ApplicationType, applicationDeploymentResponse.Embedded.ApplicationDeploymentResponses[0].Configs)
+		found := applicationDeploymentResponse.Embedded.ApplicationDeploymentResponses[0]
+		mapResponseConfigsToData(ctx, data, found.Embedded.Application.ApplicationType, found.Configs, found.SecretConfigKeys)
 		return nil
 	}
 }
@@ -856,7 +972,7 @@ func mapApplicationDeploymentByIdResponseToData(ctx context.Context, data *Appli
 
 	mapTargetIdToData(data, applicationDeploymentResponse.TargetId)
 	mapTargetVersionToData(data, applicationDeploymentResponse.TargetVersion)
-	mapResponseConfigsToData(ctx, data, applicationDeploymentResponse.Embedded.Application.ApplicationType, applicationDeploymentResponse.Configs)
+	mapResponseConfigsToData(ctx, data, applicationDeploymentResponse.Embedded.Application.ApplicationType, applicationDeploymentResponse.Configs, applicationDeploymentResponse.SecretConfigKeys)
 }
 
 func mapTargetIdToData(data *ApplicationDeploymentResourceData, targetId string) {
@@ -891,7 +1007,9 @@ func stringOrNull(value string) types.String {
 	return types.StringValue(value)
 }
 
-func createApplicationDeploymentRequestFromData(ctx context.Context, data *ApplicationDeploymentResourceData) (webclient.ApplicationDeploymentCreateRequest, error) {
+// createApplicationDeploymentRequestFromData builds the create request. secrets are the values of
+// `secret_configs_wo`, all sent: nothing is stored yet.
+func createApplicationDeploymentRequestFromData(ctx context.Context, data *ApplicationDeploymentResourceData, secrets map[string]string) (webclient.ApplicationDeploymentCreateRequest, error) {
 	// A FLINK_SQL deployment is created with a deployment target only: `validateEmptyConfigs`
 	// refuses a non-empty `configs` on POST, so the SQL is set by the follow-up PATCH in Create().
 	var configs map[string]string
@@ -907,6 +1025,11 @@ func createApplicationDeploymentRequestFromData(ctx context.Context, data *Appli
 		Application: data.Application.ValueString(),
 		Environment: data.Environment.ValueString(),
 		Configs:     configs,
+	}
+	// A Connector without any configs sends neither field: there is nothing to mark, and Platform
+	// Manager refuses secretConfigKeys without configs.
+	if isConnector(data.Type.ValueString()) && len(configs)+len(secrets) > 0 {
+		ApplicationDeploymentRequest.Configs, ApplicationDeploymentRequest.SecretConfigKeys = mergeSecretConfigs(configs, secrets)
 	}
 	// A Connector deployment with no stored target reads back as `axualconnect-<instance>`, which
 	// is not a registered Connect cluster. Leave it out and let the platform resolve the target.
@@ -925,7 +1048,9 @@ func createApplicationDeploymentRequestFromData(ctx context.Context, data *Appli
 // createApplicationUpdateDeploymentRequestFromData builds the update request. The target is sent
 // only when it changes, because Platform Manager 15.0.x refuses it. FLINK_SQL and the synthesized
 // `axualconnect-` target are never sent; a Connector moved back to Axual Connect clears the target.
-func createApplicationUpdateDeploymentRequestFromData(ctx context.Context, plan *ApplicationDeploymentResourceData, state *ApplicationDeploymentResourceData) (webclient.ApplicationDeploymentUpdateRequest, error) {
+//
+// secrets are the values of `secret_configs_wo`; see secretConfigsToSend.
+func createApplicationUpdateDeploymentRequestFromData(ctx context.Context, plan *ApplicationDeploymentResourceData, state *ApplicationDeploymentResourceData, secrets map[string]string) (webclient.ApplicationDeploymentUpdateRequest, error) {
 	configs, err := createConfigsForDeploymentType(plan)
 
 	if err != nil {
@@ -936,6 +1061,10 @@ func createApplicationUpdateDeploymentRequestFromData(ctx context.Context, plan 
 		Configs: configs,
 		ClearTarget: isConnector(plan.Type.ValueString()) &&
 			connectTargetKey(state.TargetId) != "" && connectTargetKey(plan.TargetId) == "" && !plan.TargetId.IsUnknown(),
+	}
+	if isConnector(plan.Type.ValueString()) {
+		toSend := secretConfigsToSend(secrets, !plan.SecretConfigsWoVersion.Equal(state.SecretConfigsWoVersion), setMembers(state.SecretConfigKeys))
+		ApplicationDeploymentUpdateRequest.Configs, ApplicationDeploymentUpdateRequest.SecretConfigKeys = mergeSecretConfigs(configs, toSend)
 	}
 	targetChanged := !plan.TargetId.Equal(state.TargetId) || !plan.TargetVersion.Equal(state.TargetVersion)
 	sendTarget := targetChanged && !isFlinkSQL(plan.Type.ValueString())
@@ -971,7 +1100,7 @@ func (r *applicationDeploymentResource) ImportState(ctx context.Context, req res
 	// an axual_application_deployment_state starts it. `autostart` is not stored on the platform, so
 	// the default is imported; a configuration that says otherwise then only updates the state. A
 	// deployment on a Kafka Connect cluster imports as `false`, the only value allowed there.
-	var data ApplicationDeploymentResourceData
+	data := ApplicationDeploymentResourceData{SecretConfigsWo: types.MapNull(types.StringType)}
 	mapApplicationDeploymentByIdResponseToData(ctx, &data, applicationDeployment)
 	data.Autostart = types.BoolValue(!isKafkaConnectTarget(&data))
 
@@ -1044,9 +1173,12 @@ func createConfigsForDeploymentType(data *ApplicationDeploymentResourceData) (ma
 	return configs, nil
 }
 
-func mapResponseConfigsToData(ctx context.Context, data *ApplicationDeploymentResourceData, deploymentType string, responseConfigs []webclient.Config) {
+// mapResponseConfigsToData maps the configs of a response. The keys Platform Manager lists in
+// secretKeys read `*****`; they are left out of `configs` and recorded in `secret_config_keys`.
+func mapResponseConfigsToData(ctx context.Context, data *ApplicationDeploymentResourceData, deploymentType string, responseConfigs []webclient.Config, secretKeys []string) {
 	// Initialize the map for configs
 	configs := make(map[string]attr.Value)
+	data.SecretConfigKeys = stringSetValue(secretKeys)
 
 	var ksmlDefinition, ksmlDeploymentSize, ksmlRestartPolicy string
 	var flinkSql, flinkTaskSize string
@@ -1071,6 +1203,9 @@ func mapResponseConfigsToData(ctx context.Context, data *ApplicationDeploymentRe
 		case "flink_deployment_id":
 			// internal Ververica-side link, not exposed to Terraform
 		default:
+			if slices.Contains(secretKeys, config.ConfigKey) {
+				continue
+			}
 			configs[config.ConfigKey] = types.StringValue(config.ConfigValue)
 		}
 	}
@@ -1209,7 +1344,7 @@ func isFlinkTaskSizeOnlyChange(state *ApplicationDeploymentResourceData, plan *A
 // An unknown value is not comparable, so it cannot be ruled out as a change.
 func isOnlyAutostartChange(state *ApplicationDeploymentResourceData, plan *ApplicationDeploymentResourceData) bool {
 	for _, v := range []attr.Value{plan.Configs, plan.Definition, plan.DeploymentSize, plan.RestartPolicy,
-		plan.TargetId, plan.TargetVersion, plan.SqlScript, plan.GenerateTablesSql} {
+		plan.TargetId, plan.TargetVersion, plan.SqlScript, plan.GenerateTablesSql, plan.SecretConfigsWoVersion, plan.SecretConfigKeys} {
 		if v.IsUnknown() {
 			return false
 		}
@@ -1221,7 +1356,14 @@ func isOnlyAutostartChange(state *ApplicationDeploymentResourceData, plan *Appli
 		plan.TargetId.Equal(state.TargetId) &&
 		plan.TargetVersion.Equal(state.TargetVersion) &&
 		plan.SqlScript.Equal(state.SqlScript) &&
-		plan.GenerateTablesSql.Equal(state.GenerateTablesSql)
+		plan.GenerateTablesSql.Equal(state.GenerateTablesSql) &&
+		plan.SecretConfigsWoVersion.Equal(state.SecretConfigsWoVersion) &&
+		sameKeys(plan.SecretConfigKeys, state.SecretConfigKeys)
+}
+
+// sameKeys treats null, a state written by provider 3.3.0 or older, as no keys.
+func sameKeys(a, b types.Set) bool {
+	return len(a.Elements()) == len(b.Elements()) && (len(a.Elements()) == 0 || a.Equal(b))
 }
 
 // stopDeploymentAndWait stops the deployment when the API still offers a `stop` action, then waits
@@ -1480,11 +1622,11 @@ func shouldStopDeployment(deploymentType string, status *webclient.ApplicationDe
 
 // The log messages of the deployment requests show the config keys and never the values: the values can hold passwords.
 func createRequestLogMessage(r webclient.ApplicationDeploymentCreateRequest) string {
-	return fmt.Sprintf("Application request completed: application %q, environment %q, target %q, target version %q, config keys %q",
-		r.Application, r.Environment, r.TargetId, r.TargetVersion, slices.Sorted(maps.Keys(r.Configs)))
+	return fmt.Sprintf("Application request completed: application %q, environment %q, target %q, target version %q, config keys %q, secret config keys %q",
+		r.Application, r.Environment, r.TargetId, r.TargetVersion, slices.Sorted(maps.Keys(r.Configs)), secretKeysForLog(r.SecretConfigKeys))
 }
 
 func updateRequestLogMessage(r webclient.ApplicationDeploymentUpdateRequest) string {
-	return fmt.Sprintf("Application update request completed: target %q, target version %q, clear target %t, config keys %q",
-		r.TargetId, r.TargetVersion, r.ClearTarget, slices.Sorted(maps.Keys(r.Configs)))
+	return fmt.Sprintf("Application update request completed: target %q, target version %q, clear target %t, config keys %q, secret config keys %q",
+		r.TargetId, r.TargetVersion, r.ClearTarget, slices.Sorted(maps.Keys(r.Configs)), secretKeysForLog(r.SecretConfigKeys))
 }

@@ -43,13 +43,16 @@ type Config struct {
 	ConfigValue string `json:"configValue"`
 }
 type ApplicationDeploymentResponse struct {
-	Links         Links    `json:"_links"`
-	Configs       []Config `json:"configs"`
-	State         string   `json:"state"`
-	Uid           string   `json:"uid"`
-	TargetId      string   `json:"targetId,omitempty"`
-	TargetVersion string   `json:"targetVersion,omitempty"`
-	Embedded      struct {
+	Links   Links    `json:"_links"`
+	Configs []Config `json:"configs"`
+	// SecretConfigKeys lists the config keys stored as secrets, whose values read `*****`. A Platform
+	// Manager older than 17.0.0 leaves it out.
+	SecretConfigKeys []string `json:"secretConfigKeys,omitempty"`
+	State            string   `json:"state"`
+	Uid              string   `json:"uid"`
+	TargetId         string   `json:"targetId,omitempty"`
+	TargetVersion    string   `json:"targetVersion,omitempty"`
+	Embedded         struct {
 		Application struct {
 			ShortName       string `json:"shortName"`
 			ApplicationType string `json:"applicationType"`
@@ -70,6 +73,11 @@ type ApplicationDeploymentCreateRequest struct {
 	Configs       map[string]string `json:"configs,omitempty"`
 	TargetId      string            `json:"targetId,omitempty"`
 	TargetVersion string            `json:"targetVersion,omitempty"`
+	// SecretConfigKeys marks the configs Platform Manager stores as secrets. Send a pointer to an empty
+	// list for a Connector without secrets: left out or null, Platform Manager keeps the current marks
+	// and turns a new PASSWORD field into a secret by itself. Leave it nil for KSML and FLINK_SQL,
+	// which refuse it.
+	SecretConfigKeys *[]string `json:"secretConfigKeys,omitempty"`
 }
 
 // ApplicationDeploymentUpdateRequest is the PATCH body. TargetId/TargetVersion are omitted when
@@ -80,6 +88,8 @@ type ApplicationDeploymentUpdateRequest struct {
 	Configs       map[string]string `json:"configs"`
 	TargetId      string            `json:"targetId,omitempty"`
 	TargetVersion string            `json:"targetVersion,omitempty"`
+	// SecretConfigKeys works as on ApplicationDeploymentCreateRequest.
+	SecretConfigKeys *[]string `json:"secretConfigKeys,omitempty"`
 	// ClearTarget sends targetId and targetVersion as null, which moves a Connector back to
 	// Axual Connect. An empty TargetId alone is left out of the PATCH and keeps the old target.
 	ClearTarget bool `json:"-"`

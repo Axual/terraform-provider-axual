@@ -77,7 +77,8 @@ resource "axual_application" "example" {
 ## AC+TLS
 
 AC uses a certificate: an `axual_application_principal` with `private_key`. The private key is
-sensitive and is not shown in the output. The `configs` of the deployment are sensitive too. AC does
+sensitive and is not shown in the output. The `configs` of the deployment are sensitive too; on a Kafka Connect cluster with Platform Manager
+17.0.0 or later, put connector passwords in `secret_configs_wo` to keep them out of the state. AC does
 not support SASL: Platform Manager refuses an `axual_application_credential` for an AC connector
 ("Select a target Kafka Connect cluster first." from Platform Manager 16.0.0, "Kafka SASL credentials
 are not allowed for Connector applications." on 15.0.x).
