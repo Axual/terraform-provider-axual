@@ -302,6 +302,59 @@ func TestModifyPlanChecksSecretConfigs(t *testing.T) {
 	}
 }
 
+// Platform Manager marks new secrets only on a registered Kafka Connect cluster; a stored one stays allowed.
+func TestModifyPlanRefusesNewSecretsOffKafkaConnect(t *testing.T) {
+	axualConnect := types.StringValue(legacyAxualConnectTargetPrefix + "env1")
+	stored := deploymentConfig(map[string]string{"a": "1"}, nil, types.Int64Value(1))
+	stored.Id, stored.Type, stored.TargetId = types.StringValue("dep1"), types.StringValue("Connector"), axualConnect
+	tests := []struct {
+		name                string
+		configured, planned types.String
+		prior               *ApplicationDeploymentResourceData
+		storedKeys          []string
+		wantErr             bool
+	}{
+		{"Kafka Connect cluster", types.StringValue("kc1"), types.StringValue("kc1"), nil, nil, false},
+		{"create without a target", types.StringNull(), types.StringUnknown(), nil, nil, true},
+		{"target not known yet", types.StringUnknown(), types.StringUnknown(), nil, nil, false},
+		{"Axual Connect, new key", types.StringNull(), axualConnect, &stored, nil, true},
+		{"Axual Connect, stored key", types.StringNull(), axualConnect, &stored, []string{"pw"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pm := &secretPM{version: "16.1.0-SNAPSHOT", appType: "Connector"}
+			r := &applicationDeploymentResource{provider: AxualProvider{client: fakePM(t, pm.handler(t))}}
+			config := deploymentConfig(map[string]string{"a": "1"}, map[string]string{"pw": "s"}, types.Int64Value(1))
+			config.TargetId = tt.configured
+			var prior *ApplicationDeploymentResourceData
+			if tt.prior != nil {
+				p := *tt.prior
+				p.SecretConfigKeys = stringSet(tt.storedKeys...)
+				prior = &p
+			}
+			plan := plannedFrom(config, prior)
+			plan.TargetId = tt.planned
+			planned := stateFor(t, r, &plan)
+			req := resource.ModifyPlanRequest{Config: configFor(t, r, &config), Plan: tfsdk.Plan{Schema: planned.Schema, Raw: planned.Raw}, State: emptyState(t, r)}
+			if prior != nil {
+				req.State = stateFor(t, r, prior)
+			}
+			resp := resource.ModifyPlanResponse{Plan: req.Plan}
+			r.ModifyPlan(context.Background(), req, &resp)
+			got := false
+			for _, d := range resp.Diagnostics.Errors() {
+				got = got || d.Summary() == "Secret configs need a Kafka Connect cluster"
+				if _, withPath := d.(diag.DiagnosticWithPath); withPath {
+					t.Errorf("diagnostic %v points at an attribute", d)
+				}
+			}
+			if got != tt.wantErr {
+				t.Errorf("diagnostics = %v, want the Kafka Connect error: %v", resp.Diagnostics, tt.wantErr)
+			}
+		})
+	}
+}
+
 // modifyPlanOnSecrets runs ModifyPlan for a configuration with configs and secrets (nil leaves
 // secret_configs_wo out) over a state that stores the given secret keys.
 func modifyPlanOnSecrets(t *testing.T, configs map[string]string, secrets map[string]string, storedKeys ...string) resource.ModifyPlanResponse {

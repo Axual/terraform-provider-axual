@@ -93,7 +93,9 @@ managed by Terraform.
 
 - Secret values (private keys and connector `configs`) are not exported. Terraform writes
   `null # sensitive`; fill them in before step 5. For a Connector deployment, the plan warns and the apply
-  stops with `Missing configs` until you do. A principal's private key is stored again by the first apply.
+  stops with `Missing configs` until you do. Stored connector secrets are not exported either: fill in
+  `secret_configs_wo = null # sensitive` too, or the apply stops with `Missing secret_configs_wo`. A
+  principal's private key is stored again by the first apply.
 - After the import, `terraform destroy` or removing a block deletes the resource on the platform, also
   a user. Use a `removed` block with `lifecycle { destroy = false }` to stop managing it instead.
 - Move `generated.tf` away before you run `terraform query` again.

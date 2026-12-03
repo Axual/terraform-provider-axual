@@ -158,9 +158,11 @@ func (r *applicationDeploymentResource) Schema(ctx context.Context, req resource
 				},
 			},
 			"configs": schema.MapAttribute{
-				MarkdownDescription: "Connector config for Application Deployment. Required for Connector deployments. The values are shown in plans and kept in the state; put secrets in `secret_configs_wo` instead. All available application plugin class names, plugin types and plugin configs are listed here in API- `GET: /api/connect_plugins?page=0&size=9999&sort=pluginClass` and in Axual Connect Docs: https://docs.axual.io/connect/Axual-Connect/connect-plugins-catalog/connect-plugins-catalog.html. Once set, it cannot be left out; use `{}` to remove all configs (Platform Manager 16.0.0 or later).",
+				MarkdownDescription: "Connector config for Application Deployment. Required for Connector deployments. This field is Sensitive and will not be displayed in server log outputs when using Terraform commands, but its values are kept in the state: put secrets in `secret_configs_wo` instead (Platform Manager 17.0.0 or later). All available application plugin class names, plugin types and plugin configs are listed here in API- `GET: /api/connect_plugins?page=0&size=9999&sort=pluginClass` and in Axual Connect Docs: https://docs.axual.io/connect/Axual-Connect/connect-plugins-catalog/connect-plugins-catalog.html. Once set, it cannot be left out; use `{}` to remove all configs (Platform Manager 16.0.0 or later).",
 				Optional:            true,
-				ElementType:         types.StringType,
+				// Stays sensitive until Platform Manager 17 is the LTS release: docs/adr/0002-deployment-configs-stay-sensitive.md.
+				Sensitive:   true,
+				ElementType: types.StringType,
 			},
 			"secret_configs_wo": schema.MapAttribute{
 				MarkdownDescription: "Connector configs that Platform Manager stores as secrets in the Connector Vault of the deployment's Kafka Connect cluster. Write-only: the values never reach the plan or the state, so Terraform 1.11 or later is required. " +
@@ -312,9 +314,11 @@ func (r *applicationDeploymentResource) ModifyPlan(ctx context.Context, req reso
 		return
 	}
 	hasSecrets := !secrets.IsNull() && !secrets.IsUnknown() && len(secrets.Elements()) > 0
+	storedSecrets := map[string]bool{}
 	if !req.State.Raw.IsNull() {
 		var state ApplicationDeploymentResourceData
 		resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+		storedSecrets = setMembers(state.SecretConfigKeys)
 		if !deploymentIsReplaced(&plan, &state) {
 			warnClearingDeployment(&plan, &state, &resp.Diagnostics)
 			if !warnMissingSecretConfigs(secrets, &plan, &state, &resp.Diagnostics) {
@@ -334,6 +338,9 @@ func (r *applicationDeploymentResource) ModifyPlan(ctx context.Context, req reso
 		// No attribute: Terraform would print the secret_configs_wo source line, which can hold a secret.
 		requirePlatformVersion(&resp.Diagnostics, version, err, path.Empty(), "`secret_configs_wo`", 16, 1,
 			"It would store the secrets as plain configs and return them in every read.")
+		var configuredTarget types.String
+		resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("target_id"), &configuredTarget)...)
+		refuseSecretsOffKafkaConnect(plan.TargetId, configuredTarget, secrets, storedSecrets, &resp.Diagnostics)
 		if resp.Diagnostics.HasError() {
 			return
 		}
@@ -374,9 +381,8 @@ func (r *applicationDeploymentResource) ValidateConfig(ctx context.Context, req 
 	}
 	if len(both) > 0 {
 		sort.Strings(both)
-		// The error points at `configs`: Terraform prints the source line of the attribute it points at,
-		// and the `secret_configs_wo` line can hold a secret written in the configuration.
-		resp.Diagnostics.AddAttributeError(path.Root("configs"), "Config key in both configs and secret_configs_wo",
+		// No attribute, for the reason given on secretConfigsValidator: either line can hold a secret.
+		resp.Diagnostics.AddError("Config key in both configs and secret_configs_wo",
 			fmt.Sprintf("%s is set in both `configs` and `secret_configs_wo`. Keep each key in one of them: `secret_configs_wo` for a secret, `configs` for a plain value.",
 				strings.Join(both, ", ")))
 	}
@@ -1043,9 +1049,7 @@ func createApplicationDeploymentRequestFromData(ctx context.Context, data *Appli
 // only when it changes, because Platform Manager 15.0.x refuses it. FLINK_SQL and the synthesized
 // `axualconnect-` target are never sent; a Connector moved back to Axual Connect clears the target.
 //
-// secrets are the values of `secret_configs_wo`. A secret Platform Manager already stores is sent as
-// `*****`, which keeps it, unless `secret_configs_wo_version` changed; a new one is sent with its value.
-// A secret key left out is left out of `configs`, so Platform Manager deletes it.
+// secrets are the values of `secret_configs_wo`; see secretConfigsToSend.
 func createApplicationUpdateDeploymentRequestFromData(ctx context.Context, plan *ApplicationDeploymentResourceData, state *ApplicationDeploymentResourceData, secrets map[string]string) (webclient.ApplicationDeploymentUpdateRequest, error) {
 	configs, err := createConfigsForDeploymentType(plan)
 
@@ -1354,7 +1358,12 @@ func isOnlyAutostartChange(state *ApplicationDeploymentResourceData, plan *Appli
 		plan.SqlScript.Equal(state.SqlScript) &&
 		plan.GenerateTablesSql.Equal(state.GenerateTablesSql) &&
 		plan.SecretConfigsWoVersion.Equal(state.SecretConfigsWoVersion) &&
-		plan.SecretConfigKeys.Equal(state.SecretConfigKeys)
+		sameKeys(plan.SecretConfigKeys, state.SecretConfigKeys)
+}
+
+// sameKeys treats null, a state written by provider 3.3.0 or older, as no keys.
+func sameKeys(a, b types.Set) bool {
+	return len(a.Elements()) == len(b.Elements()) && (len(a.Elements()) == 0 || a.Equal(b))
 }
 
 // stopDeploymentAndWait stops the deployment when the API still offers a `stop` action, then waits

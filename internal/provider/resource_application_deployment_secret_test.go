@@ -259,10 +259,10 @@ func TestValidateConfigRefusesAKeyInBothMaps(t *testing.T) {
 			if !resp.Diagnostics.HasError() || !strings.Contains(resp.Diagnostics.Errors()[0].Detail(), tt.wantErr) {
 				t.Errorf("diagnostics = %v, want an error naming %q", resp.Diagnostics, tt.wantErr)
 			}
-			// Terraform prints the source line of the attribute an error points at; the
-			// secret_configs_wo line can hold a secret, so the error points at configs.
-			if withPath, ok := resp.Diagnostics.Errors()[0].(diag.DiagnosticWithPath); !ok || !withPath.Path().Equal(path.Root("configs")) {
-				t.Errorf("diagnostic %v does not point at configs", resp.Diagnostics.Errors()[0])
+			// Terraform prints the source line of the attribute an error points at, and both lines
+			// can hold a secret, so the error points at no attribute.
+			if _, withPath := resp.Diagnostics.Errors()[0].(diag.DiagnosticWithPath); withPath {
+				t.Errorf("diagnostic %v points at an attribute", resp.Diagnostics.Errors()[0])
 			}
 		})
 	}
@@ -281,8 +281,9 @@ func TestSecretConfigsValidators(t *testing.T) {
 	if !attribute.IsWriteOnly() || !attribute.IsSensitive() {
 		t.Error("secret_configs_wo must be write-only and sensitive")
 	}
-	if schemaResp.Schema.Attributes["configs"].IsSensitive() {
-		t.Error("configs must not be sensitive")
+	// docs/adr/0002-deployment-configs-stay-sensitive.md
+	if !schemaResp.Schema.Attributes["configs"].IsSensitive() {
+		t.Error("configs must stay sensitive")
 	}
 	if !schemaResp.Schema.Attributes["secret_config_keys"].IsComputed() {
 		t.Error("secret_config_keys must be computed")
@@ -301,6 +302,12 @@ func TestSecretConfigsValidators(t *testing.T) {
 		{"dollar in key", map[string]string{"a$b": "s"}, true},
 		{"space in key", map[string]string{"a b": "s"}, true},
 		{"empty key", map[string]string{"": "s"}, true},
+		{"built-in key", map[string]string{"Connector.Class": "s"}, true},
+		{"key Platform Manager reads", map[string]string{"transforms": "s"}, true},
+		{"topic creation key", map[string]string{"topic.creation.default.partitions": "s"}, true},
+		{"reference as value", map[string]string{"pw": "${vault:path:key}"}, true},
+		{"reference inside a value", map[string]string{"pw": "x${file:/a:b}y"}, true},
+		{"dollar and braces without a provider", map[string]string{"pw": "pa$${word}"}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -393,6 +400,18 @@ func TestIsOnlyAutostartChangeSeesSecretChanges(t *testing.T) {
 	plan.SecretConfigKeys = stringSet("pw", "token")
 	if isOnlyAutostartChange(&state, &plan) {
 		t.Error("a new secret key is a change")
+	}
+
+	// A state written by provider 3.3.0 has no secret_config_keys; with -refresh=false the plan has [].
+	state.SecretConfigsWoVersion, state.SecretConfigKeys = types.Int64Null(), types.SetNull(types.StringType)
+	plan = state
+	plan.Autostart, plan.SecretConfigKeys = types.BoolValue(true), stringSet()
+	if !isOnlyAutostartChange(&state, &plan) {
+		t.Error("null and [] are the same keys")
+	}
+	plan.SecretConfigKeys = stringSet("pw")
+	if isOnlyAutostartChange(&state, &plan) {
+		t.Error("a secret key added to a null state is a change")
 	}
 }
 

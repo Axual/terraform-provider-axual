@@ -1,4 +1,4 @@
-# Platform Manager refuses `topics` as a secret; its error names the key.
+# Platform Manager refuses `topics` as a secret, so the plan fails and names the key.
 resource "axual_application_deployment" "secret" {
   application    = axual_application.secret.id
   environment    = axual_environment.secret.id

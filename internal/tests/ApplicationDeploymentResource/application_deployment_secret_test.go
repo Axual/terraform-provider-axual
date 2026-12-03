@@ -148,6 +148,14 @@ func TestApplicationDeploymentSecretConfigs(t *testing.T) {
 		TerraformVersionChecks: []tfversion.TerraformVersionCheck{tfversion.SkipBelow(tfversion.Version1_11_0)},
 		Steps: []resource.TestStep{
 			{
+				// Platform Manager before 17.0.0 ignores secretConfigKeys and would store the secret as a
+				// plain config: the plan stops.
+				SkipFunc:    SkipStepFrom(16, 1, "secret_configs_wo"),
+				Config:      files("secret_create.tf"),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`needs Platform Manager 17\.0\.0 or later`),
+			},
+			{
 				// Scenarios 2 and 3: the secret is sent and stored, but kept out of configs and the state.
 				SkipFunc: SkipStepBefore(16, 1, "secret_configs_wo"),
 				Config:   files("secret_create.tf"),
@@ -172,7 +180,8 @@ func TestApplicationDeploymentSecretConfigs(t *testing.T) {
 				),
 			},
 			{
-				// Scenario 4: a bumped version sends the new value.
+				// Scenario 4: a bumped version is an in-place update. The unit test
+				// TestUpdateRequestMasksStoredSecrets checks that the new value is sent.
 				SkipFunc: SkipStepBefore(16, 1, "secret_configs_wo"),
 				Config:   files("secret_bump.tf"),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
@@ -227,11 +236,12 @@ func TestApplicationDeploymentSecretConfigs(t *testing.T) {
 				ExpectError: regexp.MustCompile(`"tf\.test\.api\.token" is set in both`),
 			},
 			{
-				// Scenario 12: Platform Manager's refusal reaches the user with the key name. The
-				// refused PATCH changes nothing, so the next step starts from the stored deployment.
+				// Scenario 12: a key Platform Manager refuses as a secret fails the plan, naming the key,
+				// so nothing is stopped or sent.
 				SkipFunc:    SkipStepBefore(16, 1, "secret_configs_wo"),
 				Config:      files("secret_refused_key.tf"),
-				ExpectError: regexp.MustCompile(`topics`),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`"topics" in .secret_configs_wo. cannot be a secret`),
 			},
 			{
 				// Scenarios 8 and 9: api.key is removed and deleted; api.token moves back to a plain value.

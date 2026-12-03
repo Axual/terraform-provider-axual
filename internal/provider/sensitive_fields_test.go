@@ -15,8 +15,9 @@ func TestSensitiveFields_onlyRealSecretsAreSensitive(t *testing.T) {
 		resource  resource.Resource
 		sensitive map[string]bool
 	}{
-		"principal":  {&applicationPrincipalResource{}, map[string]bool{"principal": false, "private_key": true}},
-		"deployment": {&applicationDeploymentResource{}, map[string]bool{"configs": false, "secret_configs_wo": true, "definition": false, "sql_script": false}},
+		"principal": {&applicationPrincipalResource{}, map[string]bool{"principal": false, "private_key": true}},
+		// configs stays sensitive until Platform Manager 17 is the LTS release: docs/adr/0002-deployment-configs-stay-sensitive.md.
+		"deployment": {&applicationDeploymentResource{}, map[string]bool{"configs": true, "secret_configs_wo": true, "definition": false, "sql_script": false}},
 		"cluster": {&clusterResource{}, map[string]bool{
 			"broker.certificate": false, "broker.private_key": true, "broker.username": false, "broker.password": true,
 			"broker.truststore": false, "strimzi.provisioner_username": false, "strimzi.provisioner_password": true,

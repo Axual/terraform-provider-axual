@@ -44,7 +44,8 @@ list "axual_application_access_grant" "team" {
 }
 
 # configs is sensitive, so generated.tf has `configs = null # sensitive`. Fill it in before you apply;
-# the provider stops the plan with "Missing configs" until you do.
+# the apply stops with "Missing configs" until you do. Stored secrets are not exported either: fill in
+# `secret_configs_wo = null # sensitive` too, or the apply stops with "Missing secret_configs_wo".
 list "axual_application_deployment" "team" {
   provider = axual
   limit    = 1000
