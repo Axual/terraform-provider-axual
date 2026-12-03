@@ -289,6 +289,19 @@ The Axual Terraform provider enables a distributed GitOps setup across teams:
   - Then use `data.axual_user` to reference existing users
   - Or import them: [`terraform import`](https://registry.terraform.io/providers/Axual/axual/latest/docs/resources/user#import)
 
+The latest provider cannot manage these Platform Manager features. Use Self-Service or the API for them.
+
+- Service accounts: Terraform cannot create them or rotate their secret. It can sign in as one and add one to a group by its uid.
+- Data classification: the confidentiality and integrity levels of a tenant, and the levels of a topic.
+- Data masking: the masked fields of a schema and of a topic config.
+- Some instance settings: the support tier, Connect logging, the Connect CA certificates and the KSML provisioners.
+- The distributor settings of a cluster in an instance.
+- Announcements.
+- Creating a tenant.
+- One-time actions: reset consumer offsets, reset a Kafka Streams application, synchronize an environment and browse topic messages.
+
+When you set data classification or masked fields in Self-Service, a Terraform update of the topic or topic config keeps them.
+
 ## Compatibility
 | Terraform Provider Version | Supported Platform Manager Versions  | Supported Platform Versions |
 |----------------------------|--------------------------------------|-----------------------------|
