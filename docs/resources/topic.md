@@ -28,9 +28,9 @@ A topic represents a flow of information (messages), which is continuously updat
 
 ### Optional
 
-- `confidentiality` (String) The ID of the confidentiality level of the topic (`id` of an `axual_confidentiality_level` data source). Use it when the tenant has data classification on (`data_classification_enabled` of the `axual_tenant` data source): Platform Manager then needs a confidentiality level for a new topic, and it does not accept one while data classification is off. Leave it out to keep the level the topic has, also one set in the Self-Service UI. A level cannot be removed.
+- `confidentiality` (String) The ID of the confidentiality level of the topic (`id` of an `axual_confidentiality_level` data source). Needed for a new topic when the tenant has data classification on, and not possible for a new topic while it is off. Leave it out to keep the current level. A level cannot be removed.
 - `description` (String) A text describing the purpose of the topic.
-- `integrity` (String) The ID of the integrity level of the topic (`id` of an `axual_integrity_level` data source). Use it when the tenant has data classification on (`data_classification_enabled` of the `axual_tenant` data source): Platform Manager then needs a integrity level for a new topic, and it does not accept one while data classification is off. Leave it out to keep the level the topic has, also one set in the Self-Service UI. A level cannot be removed.
+- `integrity` (String) The ID of the integrity level of the topic (`id` of an `axual_integrity_level` data source). Needed for a new topic when the tenant has data classification on, and not possible for a new topic while it is off. Leave it out to keep the current level. A level cannot be removed.
 - `key_schema` (String) The ID of the key schema (`schema_id` of an `axual_schema_version`). Required when `key_type` is `AVRO`, `PROTOBUF` or `JSON_SCHEMA`.
 - `properties` (Map of String) Properties of the topic, as key and value pairs. Leaving it out keeps the properties the topic has; `properties = {}` removes them. Read more: https://docs.axual.io/axual/2026.1/self-service/topic-management.html#topic-properties
 - `tags` (Set of String) Tags of the topic, as shown in the Self-Service UI. Leave it out to keep the tags the topic has; `tags = []` removes all tags.

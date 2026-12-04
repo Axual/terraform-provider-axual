@@ -27,7 +27,7 @@ Data sources are read-only - they fetch information but don't create, update, or
 | `axual_integrity_level` | `name` (case does not matter) | `id`, `description`, `color` |
 | `axual_cluster` | `name` | `id`, `description`, `location`, `provider_type`, `shared`, `topic_pattern`, `group_pattern`, `transactional_pattern`, `kafka_version`, `bootstrap_urls_by_authentication` |
 | `axual_environment` | `name` or `short_name` | `id`, `name`, `short_name`, `description`, `color`, `visibility`, `authorization_issuer`, `owners`, `viewers`, `instance`, `retention_time`, `partitions`, `properties` |
-| `axual_topic` | `name` | `id`, `description`, `key_type`, `key_schema`, `value_type`, `value_schema`, `owners`, `viewers`, `retention_policy`, `properties`, `tags` |
+| `axual_topic` | `name` | `id`, `description`, `key_type`, `key_schema`, `value_type`, `value_schema`, `owners`, `viewers`, `retention_policy`, `properties`, `tags`, `confidentiality`, `integrity` |
 | `axual_application` | `name` or `short_name` | `id`, `name`, `short_name`, `description`, `application_type`, `application_id`, `application_class`, `type`, `owners`, `viewers`, `visibility` |
 | `axual_schema_version` | `full_name` and `version` | `id`, `schema_id`, `body`, `description`, `owners` |
 | `axual_application_access_grant` | `application`, `topic`, `environment`, `access_type` | `id`, `status`, `decision_reason`, `decided_at`, `decided_by` |

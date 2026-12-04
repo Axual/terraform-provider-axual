@@ -72,12 +72,20 @@ func TestTopicDataClassification(t *testing.T) {
 				),
 			},
 			{
-				Config: GetProvider() + GetFile("levels.tf", "topic_levels_b.tf"),
+				Config: GetProvider() + GetFile("levels.tf", "topic_levels_b.tf", "topic_data_source.tf"),
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr(topic, "confidentiality", ids["tf-test-conf-b"]),
 					resource.TestCheckResourceAttr(topic, "integrity", ids["tf-test-int-b"]),
 					CheckTopicLevels("tf-test-classified-topic", "tf-test-conf-b", "tf-test-int-b"),
+					resource.TestCheckResourceAttr("data.axual_topic.classified", "confidentiality", ids["tf-test-conf-b"]),
+					resource.TestCheckResourceAttr("data.axual_topic.classified", "integrity", ids["tf-test-int-b"]),
 				),
+			},
+			{
+				// An integrity level as confidentiality fails the plan. Platform Manager would ignore it.
+				Config:      GetProvider() + GetFile("levels.tf", "topic_levels_wrong_id.tf"),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`Unknown confidentiality level`),
 			},
 			{
 				Config:      GetProvider() + GetFile("levels.tf", "topic_levels_b.tf", "level_not_found.tf"),
@@ -92,8 +100,15 @@ func TestTopicDataClassification(t *testing.T) {
 				ExpectError: regexp.MustCompile(`Data classification is off`),
 			},
 			{
+				// Data classification is still off: a level change of an existing topic works.
+				Config: GetProvider() + GetFile("levels.tf", "topic_levels_a.tf"),
+				Check: resource.ComposeTestCheckFunc(
+					CheckTopicLevels("tf-test-classified-topic", "tf-test-conf-a", "tf-test-int-a"),
+				),
+			},
+			{
 				Destroy: true,
-				Config:  GetProvider() + GetFile("levels.tf", "topic_levels_b.tf"),
+				Config:  GetProvider() + GetFile("levels.tf", "topic_levels_a.tf"),
 			},
 		},
 	})

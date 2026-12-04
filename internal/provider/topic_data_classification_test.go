@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -56,11 +57,62 @@ func TestMapTopicLevels(t *testing.T) {
 		t.Errorf("levels = %s, %s", data.Confidentiality, data.Integrity)
 	}
 
+	var source topicDataSourceData
+	mapTopicDataSourceResponseToData(context.Background(), &source, &topic)
+	if source.Confidentiality.ValueString() != "c1" || source.Integrity.ValueString() != "i1" {
+		t.Errorf("data source levels = %s, %s", source.Confidentiality, source.Integrity)
+	}
+
 	topic.Embedded.Confidentiality = nil
 	topic.Embedded.Integrity = nil
 	mapTopicResponseToData(context.Background(), &data, &topic)
 	if !data.Confidentiality.IsNull() || !data.Integrity.IsNull() {
 		t.Errorf("levels of a topic without levels = %s, %s", data.Confidentiality, data.Integrity)
+	}
+	mapTopicDataSourceResponseToData(context.Background(), &source, &topic)
+	if !source.Confidentiality.IsNull() || !source.Integrity.IsNull() {
+		t.Errorf("data source levels of a topic without levels = %s, %s", source.Confidentiality, source.Integrity)
+	}
+}
+
+func TestCheckLevelIds(t *testing.T) {
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.URL.Path)
+		switch r.URL.Path {
+		case "/confidentialities/c1", "/integrities/i1":
+			_, _ = w.Write([]byte(`{"uid":"x"}`))
+		case "/integrities/broken":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	r := &topicResource{provider: AxualProvider{client: &webclient.Client{HTTPClient: srv.Client(), ApiURL: srv.URL}}}
+
+	for _, tc := range []struct {
+		name                 string
+		planned, current     [2]types.String
+		wantCalls, wantError int
+	}{
+		{"known levels", [2]types.String{types.StringValue("c1"), types.StringValue("i1")}, [2]types.String{}, 2, 0},
+		{"unchanged levels are not read", [2]types.String{types.StringValue("bogus"), types.StringValue("bogus")},
+			[2]types.String{types.StringValue("bogus"), types.StringValue("bogus")}, 0, 0},
+		{"unknown and null levels are not read", [2]types.String{types.StringUnknown(), types.StringNull()}, [2]types.String{}, 0, 0},
+		{"wrong IDs", [2]types.String{types.StringValue("i1"), types.StringValue("bogus")}, [2]types.String{}, 2, 2},
+		{"other errors do not fail the plan", [2]types.String{types.StringNull(), types.StringValue("broken")}, [2]types.String{}, 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls = nil
+			plan := topicResourceData{Confidentiality: tc.planned[0], Integrity: tc.planned[1]}
+			state := topicResourceData{Confidentiality: tc.current[0], Integrity: tc.current[1]}
+			var resp resource.ModifyPlanResponse
+			r.checkLevelIds(&plan, &state, &resp)
+			if len(calls) != tc.wantCalls || resp.Diagnostics.ErrorsCount() != tc.wantError {
+				t.Errorf("calls = %v, errors = %v", calls, resp.Diagnostics.Errors())
+			}
+		})
 	}
 }
 

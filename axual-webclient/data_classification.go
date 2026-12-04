@@ -1,6 +1,8 @@
 package webclient
 
 import (
+	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -38,4 +40,10 @@ func (c *Client) FindDataClassificationLevel(path string, name string) (*DataCla
 		}
 	}
 	return nil, nil
+}
+
+// CheckDataClassificationLevel reads the level with this ID from path (ConfidentialitiesPath or IntegritiesPath).
+// The error is NotFoundError when the tenant has no such level.
+func (c *Client) CheckDataClassificationLevel(path string, uid string) error {
+	return c.RequestAndMap("GET", fmt.Sprintf("%s/%s/%s", c.ApiURL, path, url.PathEscape(uid)), nil, nil, nil)
 }

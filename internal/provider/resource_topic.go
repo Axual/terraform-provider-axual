@@ -159,14 +159,12 @@ func (r *topicResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 	}
 }
 
-// topicLevelAttribute is the schema of the confidentiality or integrity level of a topic. Leaving it out keeps the
-// level, also one set in the Self-Service UI. Platform Manager cannot remove a level, so there is no way to clear it.
+// topicLevelAttribute is the confidentiality or integrity level of a topic.
 func topicLevelAttribute(kind string, dataSource string) schema.StringAttribute {
 	return schema.StringAttribute{
 		MarkdownDescription: fmt.Sprintf("The ID of the %[1]s level of the topic (`id` of an `%[2]s` data source). "+
-			"Use it when the tenant has data classification on (`data_classification_enabled` of the `axual_tenant` data source): "+
-			"Platform Manager then needs a %[1]s level for a new topic, and it does not accept one while data classification is off. "+
-			"Leave it out to keep the level the topic has, also one set in the Self-Service UI. A level cannot be removed.", kind, dataSource),
+			"Needed for a new topic when the tenant has data classification on, and not possible for a new topic while it is off. "+
+			"Leave it out to keep the current level. A level cannot be removed.", kind, dataSource),
 		Optional: true,
 		Computed: true,
 		Validators: []validator.String{
@@ -220,8 +218,8 @@ func (r *topicResource) Create(ctx context.Context, req resource.CreateRequest, 
 	} {
 		if !level.configured.IsNull() && level.kept.IsNull() {
 			resp.Diagnostics.AddAttributeError(path.Root(level.name), fmt.Sprintf("Platform Manager did not keep the %s level", level.name),
-				fmt.Sprintf("Topic %s was created without a %s level. Platform Manager ignores the levels of a new topic while "+
-					"the tenant has data classification off. Switch data classification on, or leave out %s.", data.Name.ValueString(), level.name, level.name))
+				fmt.Sprintf("Platform Manager created topic %s without the %s level, because data classification is off. "+
+					"Switch it on, or leave out %s.", data.Name.ValueString(), level.name, level.name))
 		}
 	}
 	tflog.Trace(ctx, "Created a topic resource")
@@ -477,14 +475,17 @@ func (r *topicResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanR
 	if req.Plan.Raw.IsNull() || r.provider.client == nil {
 		return
 	}
-	if req.State.Raw.IsNull() {
-		r.checkLevelsOfNewTopic(ctx, req, resp)
-		return
-	}
 	var plan, state topicResourceData
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
-	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if !req.State.Raw.IsNull() {
+		resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	}
 	if resp.Diagnostics.HasError() {
+		return
+	}
+	r.checkLevelIds(&plan, &state, resp)
+	if req.State.Raw.IsNull() {
+		r.checkLevelsOfNewTopic(ctx, req, resp)
 		return
 	}
 	var changed []string
@@ -515,6 +516,28 @@ func (r *topicResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanR
 			fmt.Sprintf("Platform Manager refuses a change of `%s` while the topic has topic configs (it has %d), so the apply "+
 				"fails unless it also removes them. Removing a topic config deletes the Kafka topic and its messages in that environment.",
 				name, len(found.Embedded.TopicConfigs)))
+	}
+}
+
+// checkLevelIds fails the plan when a new or changed level ID is not a level of the tenant. Platform Manager ignores
+// an unknown ID: with data classification off it removes the level of the topic.
+func (r *topicResource) checkLevelIds(plan, state *topicResourceData, resp *resource.ModifyPlanResponse) {
+	for _, level := range []struct {
+		name, path, dataSource string
+		planned, current       types.String
+	}{
+		{"confidentiality", webclient.ConfidentialitiesPath, "axual_confidentiality_level", plan.Confidentiality, state.Confidentiality},
+		{"integrity", webclient.IntegritiesPath, "axual_integrity_level", plan.Integrity, state.Integrity},
+	} {
+		if level.planned.IsNull() || level.planned.IsUnknown() || level.planned.Equal(level.current) {
+			continue
+		}
+		err := r.provider.client.CheckDataClassificationLevel(level.path, level.planned.ValueString())
+		if errors.Is(err, webclient.NotFoundError) {
+			resp.Diagnostics.AddAttributeError(path.Root(level.name), fmt.Sprintf("Unknown %s level", level.name),
+				fmt.Sprintf("The tenant has no %s level with ID %q. Use the id of an %s data source.",
+					level.name, level.planned.ValueString(), level.dataSource))
+		}
 	}
 }
 
