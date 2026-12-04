@@ -20,8 +20,10 @@ data "axual_topic" "logs" {
 
 ### Read-Only
 
+- `confidentiality` (String) The ID of the confidentiality level of the topic, or null when it has none.
 - `description` (String) A text describing the purpose of the topic.
 - `id` (String) Topic unique identifier
+- `integrity` (String) The ID of the integrity level of the topic, or null when it has none.
 - `key_schema` (String) The key schema UID if `key_type` is 'AVRO', 'PROTOBUF', or 'JSON_SCHEMA'.
 - `key_type` (String) The key type and reference to the schema (if applicable). Read more: https://docs.axual.io/axual/2026.1/self-service/topic-management.html#key-type
 - `owners` (String) The team owning this topic. Read more: https://docs.axual.io/axual/2026.1/self-service/topic-management.html#topic-owner

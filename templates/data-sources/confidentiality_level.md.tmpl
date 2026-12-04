@@ -1,0 +1,42 @@
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+## Usage
+- A Tenant Admin defines the confidentiality levels of the tenant in the Self-Service UI. Terraform cannot create, change or delete them.
+- Platform Manager stores a level name in lowercase, so `name = "Secret"` finds the level `secret`.
+- Use the `id` as `confidentiality` of an `axual_topic`. The tenant must have data classification on (`data_classification_enabled` of the `axual_tenant` data source).
+
+## Platform Manager version
+- Platform Manager 15.0.0 or later.
+
+## Required Roles
+- Any role.
+
+{{ .SchemaMarkdown | trimspace }}
+
+## Example Usage
+
+```hcl
+data "axual_confidentiality_level" "internal" {
+  name = "internal"
+}
+
+data "axual_integrity_level" "high" {
+  name = "high"
+}
+
+data "axual_group" "team-bonanza" {
+  name = "Team Bonanza"
+}
+
+resource "axual_topic" "payments" {
+  name             = "payments"
+  key_type         = "String"
+  value_type       = "String"
+  owners           = data.axual_group.team-bonanza.id
+  retention_policy = "delete"
+  confidentiality  = data.axual_confidentiality_level.internal.id
+  integrity        = data.axual_integrity_level.high.id
+}
+```

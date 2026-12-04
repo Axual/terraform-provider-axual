@@ -42,7 +42,8 @@ testUserEmail: ""
 iamGroupTests: false
 
 # Set to true to run the tests that change the settings of your tenant (TestTenantSettingsResource,
-# TestTenantSettingsBeforeInstance, TestTenantSettingsBeforeApplication). They need a Tenant Admin. They change login
+# TestTenantSettingsBeforeInstance, TestTenantSettingsBeforeApplication, TestTopicDataClassification). TestTopicDataClassification
+# switches data classification on and makes and deletes its own levels named tf-test-*. They need a Tenant Admin. They change login
 # methods, group management, Flink and other tenant settings, and put them back at the end. A run that is stopped
 # (Ctrl-C or -timeout) cannot put them back: check the tenant settings then. Use a test tenant.
 # Write true or false without quotes. Missing means false.

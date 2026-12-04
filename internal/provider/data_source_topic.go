@@ -42,6 +42,8 @@ type topicDataSourceData struct {
 	Id              types.String `tfsdk:"id"`
 	Properties      types.Map    `tfsdk:"properties"`
 	Tags            types.Set    `tfsdk:"tags"`
+	Confidentiality types.String `tfsdk:"confidentiality"`
+	Integrity       types.String `tfsdk:"integrity"`
 }
 
 func (d *topicDataSource) Metadata(ctx context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -105,6 +107,14 @@ func (d *topicDataSource) Schema(ctx context.Context, req datasource.SchemaReque
 				Computed:            true,
 				ElementType:         types.StringType,
 			},
+			"confidentiality": schema.StringAttribute{
+				MarkdownDescription: "The ID of the confidentiality level of the topic, or null when it has none.",
+				Computed:            true,
+			},
+			"integrity": schema.StringAttribute{
+				MarkdownDescription: "The ID of the integrity level of the topic, or null when it has none.",
+				Computed:            true,
+			},
 			"id": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Topic unique identifier",
@@ -163,6 +173,8 @@ func mapTopicDataSourceResponseToData(ctx context.Context, data *topicDataSource
 		tflog.Error(ctx, "Error creating tags set")
 	}
 	data.Tags = tags
+	data.Confidentiality = topicLevelValue(topic.Embedded.Confidentiality)
+	data.Integrity = topicLevelValue(topic.Embedded.Integrity)
 
 	properties := make(map[string]attr.Value)
 	for key, value := range topic.Properties {
