@@ -188,7 +188,8 @@ func hasKsmlRuntimes(t *testing.T) bool {
 }
 
 // SkipWithoutConnectCluster skips a Kafka Connect test unless test_config.yaml names two
-// registered Kafka Connect clusters (one MTLS, one SASL_SCRAM).
+// registered Kafka Connect clusters (one MTLS, one SASL_SCRAM). It also skips on a Platform Manager
+// before 16.0.0, so one test_config.yaml can serve several Platform Manager versions.
 func SkipWithoutConnectCluster(t *testing.T, config ProviderConfig) {
 	t.Helper()
 	for _, field := range []struct{ key, value string }{
@@ -204,6 +205,7 @@ func SkipWithoutConnectCluster(t *testing.T, config ProviderConfig) {
 			SkipForMissingConfig(t, config, "%s is not set in test_config.yaml, so no registered Kafka Connect cluster is available", field.key)
 		}
 	}
+	SkipBefore(t, 16, 0, "registered Kafka Connect clusters")
 }
 
 // SkipWithoutInfiniteRetention skips a test that sets retention_time = -1 on a Platform Manager that
