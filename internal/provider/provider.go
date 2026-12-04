@@ -194,6 +194,8 @@ func (p *AxualProvider) DataSources(ctx context.Context) []func() datasource.Dat
 		func() datasource.DataSource { return NewConnectClusterDataSource(*p) },
 		func() datasource.DataSource { return NewClusterDataSource(*p) },
 		func() datasource.DataSource { return NewTenantDataSource(*p) },
+		func() datasource.DataSource { return NewConfidentialityLevelDataSource(*p) },
+		func() datasource.DataSource { return NewIntegrityLevelDataSource(*p) },
 	}
 }
 

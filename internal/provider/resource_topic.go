@@ -54,6 +54,8 @@ type topicResourceData struct {
 	Id              types.String `tfsdk:"id"`
 	Properties      types.Map    `tfsdk:"properties"`
 	Tags            types.Set    `tfsdk:"tags"`
+	Confidentiality types.String `tfsdk:"confidentiality"`
+	Integrity       types.String `tfsdk:"integrity"`
 }
 
 func (r *topicResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -144,6 +146,8 @@ func (r *topicResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 					setplanmodifier.UseStateForUnknown(),
 				},
 			},
+			"confidentiality": topicLevelAttribute("confidentiality", "axual_confidentiality_level"),
+			"integrity":       topicLevelAttribute("integrity", "axual_integrity_level"),
 			"id": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Topic unique identifier",
@@ -151,6 +155,25 @@ func (r *topicResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 					stringplanmodifier.UseStateForUnknown(),
 				},
 			},
+		},
+	}
+}
+
+// topicLevelAttribute is the schema of the confidentiality or integrity level of a topic. Leaving it out keeps the
+// level, also one set in the Self-Service UI. Platform Manager cannot remove a level, so there is no way to clear it.
+func topicLevelAttribute(kind string, dataSource string) schema.StringAttribute {
+	return schema.StringAttribute{
+		MarkdownDescription: fmt.Sprintf("The ID of the %[1]s level of the topic (`id` of an `%[2]s` data source). "+
+			"Use it when the tenant has data classification on (`data_classification_enabled` of the `axual_tenant` data source): "+
+			"Platform Manager then needs a %[1]s level for a new topic, and it does not accept one while data classification is off. "+
+			"Leave it out to keep the level the topic has, also one set in the Self-Service UI. A level cannot be removed.", kind, dataSource),
+		Optional: true,
+		Computed: true,
+		Validators: []validator.String{
+			stringvalidator.LengthAtLeast(1),
+		},
+		PlanModifiers: []planmodifier.String{
+			stringplanmodifier.UseStateForUnknown(),
 		},
 	}
 }
@@ -186,7 +209,21 @@ func (r *topicResource) Create(ctx context.Context, req resource.CreateRequest, 
 		return
 	}
 
+	configured := data
 	mapTopicResponseToData(ctx, &data, topic)
+	for _, level := range []struct {
+		name             string
+		configured, kept types.String
+	}{
+		{"confidentiality", configured.Confidentiality, data.Confidentiality},
+		{"integrity", configured.Integrity, data.Integrity},
+	} {
+		if !level.configured.IsNull() && level.kept.IsNull() {
+			resp.Diagnostics.AddAttributeError(path.Root(level.name), fmt.Sprintf("Platform Manager did not keep the %s level", level.name),
+				fmt.Sprintf("Topic %s was created without a %s level. Platform Manager ignores the levels of a new topic while "+
+					"the tenant has data classification off. Switch data classification on, or leave out %s.", data.Name.ValueString(), level.name, level.name))
+		}
+	}
 	tflog.Trace(ctx, "Created a topic resource")
 	tflog.Info(ctx, "Saving the resource to state")
 	diags = resp.State.Set(ctx, &data)
@@ -253,9 +290,14 @@ func (r *topicResource) Update(ctx context.Context, req resource.UpdateRequest, 
 
 	body, _ := json.Marshal(topicRequest)
 	tflog.Info(ctx, fmt.Sprintf("Update topic request %s", body))
-	topic, err := r.provider.client.UpdateTopic(data.Id.ValueString(), topicRequest)
-	if err != nil {
+	if _, err := r.provider.client.UpdateTopic(data.Id.ValueString(), topicRequest); err != nil {
 		resp.Diagnostics.AddError("UPDATE request error for topic resource", fmt.Sprintf("Error message: %s", err.Error()))
+		return
+	}
+	// The answer to the PATCH has no confidentiality and integrity levels, so read the topic again.
+	topic, err := r.provider.client.GetTopic(data.Id.ValueString())
+	if err != nil {
+		resp.Diagnostics.AddError("READ request error for topic resource", fmt.Sprintf("Unable to read the topic after the update: %s", err.Error()))
 		return
 	}
 
@@ -360,6 +402,12 @@ func createTopicRequestFromData(ctx context.Context, data *topicResourceData, r 
 		}
 		topicRequest.Tags = &tags
 	}
+	if !data.Confidentiality.IsNull() && !data.Confidentiality.IsUnknown() {
+		topicRequest.Confidentiality = fmt.Sprintf("%s/%s/%s", r.provider.client.ApiURL, webclient.ConfidentialitiesPath, data.Confidentiality.ValueString())
+	}
+	if !data.Integrity.IsNull() && !data.Integrity.IsUnknown() {
+		topicRequest.Integrity = fmt.Sprintf("%s/%s/%s", r.provider.client.ApiURL, webclient.IntegritiesPath, data.Integrity.ValueString())
+	}
 	return topicRequest, nil
 }
 
@@ -376,6 +424,8 @@ func mapTopicResponseToData(ctx context.Context, data *topicResourceData, topic 
 		tflog.Error(ctx, "Error creating tags set")
 	}
 	data.Tags = tags
+	data.Confidentiality = topicLevelValue(topic.Embedded.Confidentiality)
+	data.Integrity = topicLevelValue(topic.Embedded.Integrity)
 
 	// Optional fields
 	if topic.Description == nil || len(topic.Description.(string)) == 0 {
@@ -413,11 +463,22 @@ func mapTopicResponseToData(ctx context.Context, data *topicResourceData, topic 
 	}
 }
 
+func topicLevelValue(level *webclient.TopicLevel) types.String {
+	if level == nil || level.Uid == "" {
+		return types.StringNull()
+	}
+	return types.StringValue(level.Uid)
+}
+
 // ModifyPlan warns about a change of name, key_type, value_type, key_schema or value_schema while the
 // topic has topic configs: Platform Manager refuses it then ("... cannot be changed because the stream
 // has active stream configuration."). Without topic configs, Platform Manager changes them in place.
 func (r *topicResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
-	if req.Plan.Raw.IsNull() || req.State.Raw.IsNull() || r.provider.client == nil {
+	if req.Plan.Raw.IsNull() || r.provider.client == nil {
+		return
+	}
+	if req.State.Raw.IsNull() {
+		r.checkLevelsOfNewTopic(ctx, req, resp)
 		return
 	}
 	var plan, state topicResourceData
@@ -454,5 +515,32 @@ func (r *topicResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanR
 			fmt.Sprintf("Platform Manager refuses a change of `%s` while the topic has topic configs (it has %d), so the apply "+
 				"fails unless it also removes them. Removing a topic config deletes the Kafka topic and its messages in that environment.",
 				name, len(found.Embedded.TopicConfigs)))
+	}
+}
+
+// checkLevelsOfNewTopic fails the plan of a new topic with a confidentiality or integrity level while the tenant has
+// data classification off: Platform Manager then creates the topic without the levels. A change of the levels of an
+// existing topic works in both cases.
+func (r *topicResource) checkLevelsOfNewTopic(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	var levels []string
+	for _, name := range []string{"confidentiality", "integrity"} {
+		var value types.String
+		resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root(name), &value)...)
+		if !value.IsNull() {
+			levels = append(levels, name)
+		}
+	}
+	if len(levels) == 0 || resp.Diagnostics.HasError() {
+		return
+	}
+	tenant, err := r.provider.client.GetTenant()
+	if err != nil || tenant.DataClassificationEnabled {
+		// When the tenant cannot be read, the check after the create still finds a level that was not kept.
+		return
+	}
+	for _, name := range levels {
+		resp.Diagnostics.AddAttributeError(path.Root(name), "Data classification is off",
+			fmt.Sprintf("The tenant has data classification off, so Platform Manager would create the topic without a %s level. "+
+				"Switch data classification on in the tenant settings, or leave out %s.", name, name))
 	}
 }

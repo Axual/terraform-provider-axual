@@ -23,6 +23,8 @@ Data sources are read-only - they fetch information but don't create, update, or
 | `axual_group` | `name` | `id`, `members`, `managers`, `iam_reference`, `email_address`, `phone_number` |
 | `axual_instance` | `name` or `short_name` | `id`, `name`, `short_name`, `description` |
 | `axual_tenant` | nothing: the tenant of the login | `id`, `name`, `short_name`, `authentication_methods`, the settings of `axual_tenant_settings`, `onboarding_completed`, `unique_consumer_group`, `data_classification_enabled` |
+| `axual_confidentiality_level` | `name` (case does not matter) | `id`, `description`, `color` |
+| `axual_integrity_level` | `name` (case does not matter) | `id`, `description`, `color` |
 | `axual_cluster` | `name` | `id`, `description`, `location`, `provider_type`, `shared`, `topic_pattern`, `group_pattern`, `transactional_pattern`, `kafka_version`, `bootstrap_urls_by_authentication` |
 | `axual_environment` | `name` or `short_name` | `id`, `name`, `short_name`, `description`, `color`, `visibility`, `authorization_issuer`, `owners`, `viewers`, `instance`, `retention_time`, `partitions`, `properties` |
 | `axual_topic` | `name` | `id`, `description`, `key_type`, `key_schema`, `value_type`, `value_schema`, `owners`, `viewers`, `retention_policy`, `properties`, `tags` |
@@ -152,6 +154,32 @@ output "tenant_short_name" {
 ```
 
 **Available attributes:** `id`, `name`, `short_name`, `authentication_methods`, `connect_runtime_enabled`, `ksml_runtime_enabled`, `flink_runtime_enabled`, `iam_group_management`, `axual_group_management`, `automatic_iam_group_creation`, `notifications_enabled`, `schema_roles_enforced`, `data_masking_enabled`, `only_resource_manager_can_update_and_deploy`, `history_retention_days`, `onboarding_completed`, `unique_consumer_group`, `data_classification_enabled`
+
+### axual_confidentiality_level and axual_integrity_level
+
+These data sources find a level of data classification by name. Use the `id` in `axual_topic`:
+
+```hcl
+data "axual_confidentiality_level" "internal" {
+  name = "internal"
+}
+
+data "axual_integrity_level" "high" {
+  name = "high"
+}
+
+resource "axual_topic" "payments" {
+  name             = "payments"
+  key_type         = "String"
+  value_type       = "String"
+  owners           = data.axual_group.frontend_developers.id
+  retention_policy = "delete"
+  confidentiality  = data.axual_confidentiality_level.internal.id
+  integrity        = data.axual_integrity_level.high.id
+}
+```
+
+**Available attributes:** `id`, `name`, `description`, `color`
 
 ### axual_environment
 
