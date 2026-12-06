@@ -61,6 +61,8 @@ type topicConfigResourceData struct {
 	Id                 types.String `tfsdk:"id"`
 	Properties         types.Map    `tfsdk:"properties"`
 	Force              types.Bool   `tfsdk:"force"`
+	MaskedKeyFields    types.Map    `tfsdk:"masked_key_fields"`
+	MaskedValueFields  types.Map    `tfsdk:"masked_value_fields"`
 }
 
 func (r *topicConfigResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -125,6 +127,8 @@ func (r *topicConfigResource) Schema(ctx context.Context, req resource.SchemaReq
 				Optional:            true,
 				MarkdownDescription: "Force the update of topic configuration even in case of incompatible schema changes. Defaults to false.",
 			},
+			"masked_key_fields":   topicConfigMaskedFieldsAttribute("key", "key_schema_version"),
+			"masked_value_fields": topicConfigMaskedFieldsAttribute("value", "value_schema_version"),
 		},
 	}
 }
@@ -162,6 +166,8 @@ func (r *topicConfigResource) ModifyPlan(ctx context.Context, req resource.Modif
 		warnRemovedSchemaVersion(&resp.Diagnostics, "key_schema_version", plan.KeySchemaVersion, state.KeySchemaVersion)
 		warnRemovedSchemaVersion(&resp.Diagnostics, "value_schema_version", plan.ValueSchemaVersion, state.ValueSchemaVersion)
 	}
+	checkMaskedFieldsNeedSchemaVersion(&resp.Diagnostics, "masked_key_fields", plan.MaskedKeyFields, "key_schema_version", plan.KeySchemaVersion)
+	checkMaskedFieldsNeedSchemaVersion(&resp.Diagnostics, "masked_value_fields", plan.MaskedValueFields, "value_schema_version", plan.ValueSchemaVersion)
 	if r.provider.client == nil || resp.Diagnostics.HasError() {
 		return
 	}
@@ -290,6 +296,12 @@ func (r *topicConfigResource) Create(ctx context.Context, req resource.CreateReq
 		}
 	}
 
+	r.checkTopicConfigMaskedFields(&resp.Diagnostics, "masked_key_fields", data.MaskedKeyFields, topic.Embedded.KeySchema.Uid)
+	r.checkTopicConfigMaskedFields(&resp.Diagnostics, "masked_value_fields", data.MaskedValueFields, topic.Embedded.ValueSchema.Uid)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	topicConfigRequest, err := createTopicConfigRequestFromData(ctx, &data, r)
 	properties := make(map[string]interface{})
 	for key, value := range data.Properties.Elements() {
@@ -311,6 +323,22 @@ func (r *topicConfigResource) Create(ctx context.Context, req resource.CreateReq
 	}
 
 	mapTopicConfigResponseToData(ctx, &data, topicConfig)
+	if hasMaskedFields(data.MaskedKeyFields) || hasMaskedFields(data.MaskedValueFields) {
+		err = Retry(3, 2*time.Second, func() error {
+			return r.writeTopicConfigMaskedFields(data.Id.ValueString(), data.MaskedKeyFields, data.MaskedValueFields)
+		})
+		if err == nil {
+			err = r.readTopicConfigMaskedFields(&data, data.MaskedKeyFields, data.MaskedValueFields)
+		}
+		if err != nil {
+			resp.Diagnostics.AddError("CREATE request error for topic config resource",
+				fmt.Sprintf("The topic config %s was created, but %s", data.Id.ValueString(), err))
+			return
+		}
+	} else {
+		data.MaskedKeyFields = maskedFieldsToMap(nil)
+		data.MaskedValueFields = maskedFieldsToMap(nil)
+	}
 	tflog.Trace(ctx, "Created a topic config resource")
 	tflog.Info(ctx, "Saving the resource to state")
 	diags = resp.State.Set(ctx, &data)
@@ -340,6 +368,10 @@ func (r *topicConfigResource) Read(ctx context.Context, req resource.ReadRequest
 
 	tflog.Info(ctx, "mapping the resource")
 	mapTopicConfigResponseToData(ctx, &data, topicConfig)
+	if err := r.readTopicConfigMaskedFields(&data, data.MaskedKeyFields, data.MaskedValueFields); err != nil {
+		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to read topic config: %s", err))
+		return
+	}
 
 	tflog.Info(ctx, "saving the resource to state")
 	diags = resp.State.Set(ctx, &data)
@@ -412,6 +444,19 @@ func (r *topicConfigResource) Update(ctx context.Context, req resource.UpdateReq
 		}
 	}
 
+	maskedChanged, err := r.planTopicConfigMaskedFieldsUpdate(&data, &stateData)
+	if err != nil {
+		resp.Diagnostics.AddError("UPDATE request error for topic config resource", err.Error())
+		return
+	}
+	if maskedChanged {
+		r.checkTopicConfigMaskedFields(&resp.Diagnostics, "masked_key_fields", data.MaskedKeyFields, topic.Embedded.KeySchema.Uid)
+		r.checkTopicConfigMaskedFields(&resp.Diagnostics, "masked_value_fields", data.MaskedValueFields, topic.Embedded.ValueSchema.Uid)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	}
+
 	topicConfigRequest, err := createTopicConfigRequestFromData(ctx, &data, r)
 	if err != nil {
 		resp.Diagnostics.AddError("Error creating UPDATE request struct for topic config resource", fmt.Sprintf("Error message: %s", err.Error()))
@@ -448,6 +493,18 @@ func (r *topicConfigResource) Update(ctx context.Context, req resource.UpdateReq
 	}
 
 	mapTopicConfigResponseToData(ctx, &data, topicConfig)
+	if maskedChanged {
+		err = Retry(3, 2*time.Second, func() error {
+			return r.writeTopicConfigMaskedFields(data.Id.ValueString(), data.MaskedKeyFields, data.MaskedValueFields)
+		})
+		if err == nil {
+			err = r.readTopicConfigMaskedFields(&data, data.MaskedKeyFields, data.MaskedValueFields)
+		}
+		if err != nil {
+			resp.Diagnostics.AddError("Client Error", fmt.Sprintf("The topic config was updated, but %s", err))
+			return
+		}
+	}
 	tflog.Trace(ctx, "Updated a topic config resource")
 	tflog.Info(ctx, "Saving the resource to state")
 	diags = resp.State.Set(ctx, &data)

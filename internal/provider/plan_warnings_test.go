@@ -85,6 +85,7 @@ func testTopicConfigData(properties map[string]string) topicConfigResourceData {
 		Partitions: types.Int64Value(1), RetentionTime: types.Int64Value(86400000), Topic: types.StringValue("t1"),
 		Environment: types.StringValue("e1"), KeySchemaVersion: types.StringValue("k1"), ValueSchemaVersion: types.StringNull(),
 		Id: types.StringValue("tc1"), Properties: props, Force: types.BoolValue(false),
+		MaskedKeyFields: types.MapNull(maskedFieldObjectType), MaskedValueFields: types.MapNull(maskedFieldObjectType),
 	}
 }
 

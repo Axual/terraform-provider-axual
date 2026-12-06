@@ -1,0 +1,41 @@
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+## Required Roles
+- A member of the schema's owner group, or SCHEMA_ADMIN.
+
+## Notes
+- Masking applies only when the tenant has data masking on (`data_masking_enabled` of `axual_tenant_settings`).
+- A nested field is named with a dot, like `address.zip`. A record field itself, like `address`, cannot be masked.
+- A field of any version of the schema can be masked, also a field that only a newer version has.
+- Removing the resource unmasks all fields of the schema.
+- To mask a field on one topic config only, use `masked_key_fields` or `masked_value_fields` of `axual_topic_config`.
+
+{{ .SchemaMarkdown | trimspace }}
+
+## Example Usage
+
+```hcl
+resource "axual_schema_version" "customer_v1" {
+  body        = file("avro-schemas/customer_v1.avsc")
+  version     = "1.0.0"
+  description = "Customer schema"
+}
+
+resource "axual_schema_masked_fields" "customer" {
+  schema = axual_schema_version.customer_v1.schema_id
+  fields = {
+    "email"       = { strict = true }
+    "address.zip" = {}
+  }
+}
+```
+
+## Import
+
+The masked fields of a schema can be imported using the schema ID (`schema_id` of `axual_schema_version`):
+
+```shell
+terraform import axual_schema_masked_fields.example <schema-id>
+```

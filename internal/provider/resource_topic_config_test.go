@@ -95,5 +95,6 @@ func TestTopicConfigPlanRefusesInfiniteRetentionOnOlderPlatformManager(t *testin
 }
 
 func topicConfigWithRetention(retention int64) *topicConfigResourceData {
-	return &topicConfigResourceData{RetentionTime: types.Int64Value(retention), Properties: types.MapNull(types.StringType)}
+	return &topicConfigResourceData{RetentionTime: types.Int64Value(retention), Properties: types.MapNull(types.StringType),
+		MaskedKeyFields: types.MapNull(maskedFieldObjectType), MaskedValueFields: types.MapNull(maskedFieldObjectType)}
 }

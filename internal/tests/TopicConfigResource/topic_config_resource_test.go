@@ -323,3 +323,88 @@ func TestTopicConfigImmutableFieldUpdateError(t *testing.T) {
 		},
 	})
 }
+
+func TestTopicConfigMaskedFields(t *testing.T) {
+	const name = "axual_topic_config.masked"
+	files := func(more ...string) string {
+		return GetProvider() + GetFile(append([]string{"axual_topic_config_avro_setup.tf", "axual_topic_config_masked_topic.tf"}, more...)...)
+	}
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: GetProviderConfig(t).ProtoV6ProviderFactories,
+		ExternalProviders:        GetProviderConfig(t).ExternalProviders,
+
+		Steps: []resource.TestStep{
+			{
+				// A field of any version of the schema can be masked: timestamp is only in version 2.
+				Config: files("axual_topic_config_masked_initial.tf"),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(name, "masked_key_fields.%", "2"),
+					resource.TestCheckResourceAttr(name, "masked_key_fields.gitops1.strict", "true"),
+					resource.TestCheckResourceAttr(name, "masked_key_fields.timestamp.strict", "false"),
+					resource.TestCheckResourceAttr(name, "masked_value_fields.%", "1"),
+					resource.TestCheckResourceAttr(name, "masked_value_fields.gitops1.strict", "false"),
+					CheckTopicConfigMaskedFields(name, []string{"gitops1:strict", "timestamp"}, []string{"gitops1"}),
+				),
+			},
+			{
+				// Left out, the fields are kept, also the ones changed in Self-Service after this step.
+				Config: files("axual_topic_config_masked_left_out.tf"),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(name, "masked_key_fields.%", "2"),
+					resource.TestCheckResourceAttr(name, "masked_value_fields.gitops1.strict", "false"),
+					MaskTopicConfigValueFields(name, "gitops1:strict"),
+				),
+			},
+			{
+				Config: files("axual_topic_config_masked_left_out_updated.tf"),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(name, "retention_time", "864001"),
+					resource.TestCheckResourceAttr(name, "masked_key_fields.%", "2"),
+					resource.TestCheckResourceAttr(name, "masked_value_fields.gitops1.strict", "true"),
+					CheckTopicConfigMaskedFields(name, []string{"gitops1:strict", "timestamp"}, []string{"gitops1:strict"}),
+				),
+			},
+			{
+				ResourceName:      name,
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+			{
+				Config: files("axual_topic_config_masked_cleared.tf"),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(name, "masked_key_fields.%", "0"),
+					resource.TestCheckResourceAttr(name, "masked_value_fields.%", "0"),
+					CheckTopicConfigMaskedFields(name, nil, nil),
+				),
+			},
+			{
+				// A field that only the schema masks does not show on the topic config.
+				Config: files("axual_topic_config_masked_cleared.tf", "axual_topic_config_masked_schema.tf"),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(name, "masked_value_fields.%", "0"),
+					CheckSchemaMaskedFields("axual_schema_masked_fields.value", "schema", "gitops1:strict"),
+				),
+			},
+			{
+				Config:      files("axual_topic_config_masked_less_strict.tf", "axual_topic_config_masked_schema.tf"),
+				ExpectError: regexp.MustCompile(`Field is masked strictly on the schema`),
+			},
+			{
+				Config: files("axual_topic_config_masked_also_on_schema.tf", "axual_topic_config_masked_schema.tf"),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(name, "masked_value_fields.%", "1"),
+					resource.TestCheckResourceAttr(name, "masked_value_fields.gitops1.strict", "true"),
+				),
+			},
+			{
+				Config:      files("axual_topic_config_masked_unknown_field.tf", "axual_topic_config_masked_schema.tf"),
+				ExpectError: regexp.MustCompile(`"no_such_field" is not a field of any version of the schema`),
+			},
+			{
+				// To ensure cleanup if one of the test cases had an error
+				Destroy: true,
+				Config:  files("axual_topic_config_masked_cleared.tf", "axual_topic_config_masked_schema.tf"),
+			},
+		},
+	})
+}

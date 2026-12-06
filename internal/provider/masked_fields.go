@@ -1,0 +1,93 @@
+package provider
+
+import (
+	webclient "axual-webclient"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
+	"github.com/hashicorp/terraform-plugin-framework/types"
+)
+
+// maskedFieldStrictDescription says what strict means; Platform Manager applies it when a topic is browsed.
+const maskedFieldStrictDescription = "When `true`, the field stays masked when a user asks to see the data unmasked and the environment " +
+	"enforces data masking (`enforceDataMasking` in the `settings` of `axual_environment`). Defaults to `false`."
+
+var maskedFieldAttrTypes = map[string]attr.Type{"strict": types.BoolType}
+
+var maskedFieldObjectType = types.ObjectType{AttrTypes: maskedFieldAttrTypes}
+
+// maskedFieldsNestedObject is the value of a masked fields map: the key is the field name.
+func maskedFieldsNestedObject() schema.NestedAttributeObject {
+	return schema.NestedAttributeObject{
+		Attributes: map[string]schema.Attribute{
+			"strict": schema.BoolAttribute{
+				MarkdownDescription: maskedFieldStrictDescription,
+				Optional:            true,
+				Computed:            true,
+				Default:             booldefault.StaticBool(false),
+			},
+		},
+	}
+}
+
+// maskedFieldsFromMap turns a masked fields map into the list Platform Manager takes, sorted by name.
+func maskedFieldsFromMap(m types.Map) []webclient.MaskedField {
+	fields := []webclient.MaskedField{}
+	for name, value := range m.Elements() {
+		strict := false
+		if obj, ok := value.(types.Object); ok {
+			if b, ok := obj.Attributes()["strict"].(types.Bool); ok {
+				strict = b.ValueBool()
+			}
+		}
+		fields = append(fields, webclient.MaskedField{Name: name, IsStrict: strict})
+	}
+	slices.SortFunc(fields, func(a, b webclient.MaskedField) int { return strings.Compare(a.Name, b.Name) })
+	return fields
+}
+
+// maskedFieldsToMap turns masked fields into a map value. No field gives an empty map, not null.
+func maskedFieldsToMap(fields []webclient.MaskedField) types.Map {
+	elements := map[string]attr.Value{}
+	for _, f := range fields {
+		elements[f.Name] = types.ObjectValueMust(maskedFieldAttrTypes, map[string]attr.Value{"strict": types.BoolValue(f.IsStrict)})
+	}
+	return types.MapValueMust(maskedFieldObjectType, elements)
+}
+
+// knownMap reports whether m is known and not null.
+func knownMap(m types.Map) bool {
+	return !m.IsNull() && !m.IsUnknown()
+}
+
+// checkMaskedFieldsAgainstSchema returns an error for each planned field that is not a field of the schema
+// (Platform Manager stores any name, so a typo would mask nothing), and for each field that the schema masks
+// strictly but the plan does not (Platform Manager refuses that for a topic config).
+func checkMaskedFieldsAgainstSchema(diags *diag.Diagnostics, attribute path.Path, planned []webclient.MaskedField,
+	schemaFields []webclient.SchemaField, checkStrict bool) {
+	known := map[string]webclient.SchemaField{}
+	var names []string
+	for _, f := range schemaFields {
+		known[f.Name] = f
+		names = append(names, f.Name)
+	}
+	slices.Sort(names)
+	for _, f := range planned {
+		schemaField, ok := known[f.Name]
+		if !ok {
+			diags.AddAttributeError(attribute.AtMapKey(f.Name), "Unknown field",
+				fmt.Sprintf("%q is not a field of any version of the schema. The fields are: %s.", f.Name, strings.Join(names, ", ")))
+			continue
+		}
+		if checkStrict && schemaField.IsMasked && schemaField.IsStrict && !f.IsStrict {
+			diags.AddAttributeError(attribute.AtMapKey(f.Name), "Field is masked strictly on the schema",
+				fmt.Sprintf("The schema masks %q strictly, so a topic config cannot make it less strict. Set strict = true, or remove the field.", f.Name))
+		}
+	}
+}
