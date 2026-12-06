@@ -74,7 +74,8 @@ func TestTopicConfigPlanRefusesInfiniteRetentionOnOlderPlatformManager(t *testin
 			})
 			r := NewTopicConfigResource(AxualProvider{client: client})
 			planned := stateFor(t, r, topicConfigWithRetention(tc.retention))
-			req := resource.ModifyPlanRequest{Plan: tfsdk.Plan{Schema: planned.Schema, Raw: planned.Raw}, State: emptyState(t, r)}
+			req := resource.ModifyPlanRequest{Plan: tfsdk.Plan{Schema: planned.Schema, Raw: planned.Raw},
+				Config: tfsdk.Config{Schema: planned.Schema, Raw: planned.Raw}, State: emptyState(t, r)}
 			if tc.state != 0 {
 				req.State = stateFor(t, r, topicConfigWithRetention(tc.state))
 			}

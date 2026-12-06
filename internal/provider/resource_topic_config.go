@@ -166,8 +166,12 @@ func (r *topicConfigResource) ModifyPlan(ctx context.Context, req resource.Modif
 		warnRemovedSchemaVersion(&resp.Diagnostics, "key_schema_version", plan.KeySchemaVersion, state.KeySchemaVersion)
 		warnRemovedSchemaVersion(&resp.Diagnostics, "value_schema_version", plan.ValueSchemaVersion, state.ValueSchemaVersion)
 	}
-	checkMaskedFieldsNeedSchemaVersion(&resp.Diagnostics, "masked_key_fields", plan.MaskedKeyFields, "key_schema_version", plan.KeySchemaVersion)
-	checkMaskedFieldsNeedSchemaVersion(&resp.Diagnostics, "masked_value_fields", plan.MaskedValueFields, "value_schema_version", plan.ValueSchemaVersion)
+	// The plan keeps the state value of a left-out masked_*_fields, so check the configuration.
+	var configKey, configValue types.Map
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("masked_key_fields"), &configKey)...)
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("masked_value_fields"), &configValue)...)
+	checkMaskedFieldsNeedSchemaVersion(&resp.Diagnostics, "masked_key_fields", configKey, "key_schema_version", plan.KeySchemaVersion)
+	checkMaskedFieldsNeedSchemaVersion(&resp.Diagnostics, "masked_value_fields", configValue, "value_schema_version", plan.ValueSchemaVersion)
 	if r.provider.client == nil || resp.Diagnostics.HasError() {
 		return
 	}
@@ -324,13 +328,17 @@ func (r *topicConfigResource) Create(ctx context.Context, req resource.CreateReq
 
 	mapTopicConfigResponseToData(ctx, &data, topicConfig)
 	if hasMaskedFields(data.MaskedKeyFields) || hasMaskedFields(data.MaskedValueFields) {
-		err = Retry(3, 2*time.Second, func() error {
+		err = RetryIf(ctx, 3, 2*time.Second, isConflict, func() error {
 			return r.writeTopicConfigMaskedFields(data.Id.ValueString(), data.MaskedKeyFields, data.MaskedValueFields)
 		})
 		if err == nil {
 			err = r.readTopicConfigMaskedFields(&data, data.MaskedKeyFields, data.MaskedValueFields)
 		}
 		if err != nil {
+			// Save the topic config without masked fields, so the next apply stores them.
+			data.MaskedKeyFields = maskedFieldsToMap(nil)
+			data.MaskedValueFields = maskedFieldsToMap(nil)
+			resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 			resp.Diagnostics.AddError("CREATE request error for topic config resource",
 				fmt.Sprintf("The topic config %s was created, but %s", data.Id.ValueString(), err))
 			return
@@ -494,14 +502,19 @@ func (r *topicConfigResource) Update(ctx context.Context, req resource.UpdateReq
 
 	mapTopicConfigResponseToData(ctx, &data, topicConfig)
 	if maskedChanged {
-		err = Retry(3, 2*time.Second, func() error {
+		err = RetryIf(ctx, 3, 2*time.Second, isConflict, func() error {
 			return r.writeTopicConfigMaskedFields(data.Id.ValueString(), data.MaskedKeyFields, data.MaskedValueFields)
 		})
 		if err == nil {
 			err = r.readTopicConfigMaskedFields(&data, data.MaskedKeyFields, data.MaskedValueFields)
 		}
 		if err != nil {
-			resp.Diagnostics.AddError("Client Error", fmt.Sprintf("The topic config was updated, but %s", err))
+			// Save the update with the old masked fields, so the next apply stores them again.
+			data.MaskedKeyFields = stateData.MaskedKeyFields
+			data.MaskedValueFields = stateData.MaskedValueFields
+			resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+			resp.Diagnostics.AddError("UPDATE request error for topic config resource",
+				fmt.Sprintf("The topic config %s was updated, but %s", data.Id.ValueString(), err))
 			return
 		}
 	}
