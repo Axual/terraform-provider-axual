@@ -2,6 +2,7 @@ package provider
 
 import (
 	webclient "axual-webclient"
+	"context"
 	"net/http"
 	"reflect"
 	"strings"
@@ -10,6 +11,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -134,5 +137,82 @@ func TestSchemaMaskedFields(t *testing.T) {
 	got := schemaMaskedFields([]webclient.SchemaField{{Name: "name"}, {Name: "ssn", IsMasked: true, IsStrict: true}, {Name: "email", IsMasked: true}})
 	if want := []webclient.MaskedField{{Name: "ssn", IsStrict: true}, {Name: "email"}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, expected %v", got, want)
+	}
+}
+
+// maskedWriteFailsPM is a Platform Manager where the topic config is stored, but storing its masked fields fails.
+func maskedWriteFailsPM(t *testing.T) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method + " " + req.URL.Path {
+		case "GET /streams/t1":
+			_, _ = w.Write([]byte(`{"uid":"t1","keyType":"STRING","valueType":"AVRO","_embedded":{"valueSchema":{"uid":"s1"}}}`))
+		case "GET /schema_versions/search/findAllBySchema":
+			_, _ = w.Write([]byte(`{"_embedded":{"schema_versions":[{"uid":"v1"}]}}`))
+		case "GET /schemas/s1/fields":
+			_, _ = w.Write([]byte(`{"fields":[{"name":"email"}]}`))
+		case "POST /stream_configs", "PATCH /stream_configs/tc1":
+			_, _ = w.Write([]byte(`{"uid":"tc1","partitions":1,"retentionTime":172800000,"properties":{},"_embedded":{"stream":{"uid":"t1"},"environment":{"uid":"e1"}}}`))
+		case "GET /stream_configs/tc1/valueSchemaVersion":
+			_, _ = w.Write([]byte(`{"uid":"v1"}`))
+		case "GET /stream_configs/tc1/keySchemaVersion":
+			w.WriteHeader(http.StatusNotFound)
+		case "PUT /stream_configs/tc1/fields":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			t.Errorf("unexpected %s %s", req.Method, req.URL.Path)
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}
+}
+
+// A new topic config whose masked fields were not stored is saved with a warning, not an error: an error
+// taints it, and the next apply deletes and creates it again.
+func TestTopicConfigCreateWarnsWhenTheMaskedWriteFails(t *testing.T) {
+	r := &topicConfigResource{provider: AxualProvider{client: fakePM(t, maskedWriteFailsPM(t))}}
+	config := testTopicConfigData(map[string]string{})
+	config.Id, config.KeySchemaVersion, config.ValueSchemaVersion = types.StringNull(), types.StringNull(), types.StringValue("v1")
+	config.MaskedValueFields = types.MapValueMust(maskedFieldObjectType, map[string]attr.Value{
+		"email": types.ObjectValueMust(maskedFieldAttrTypes, map[string]attr.Value{"strict": types.BoolNull()})})
+	plan := config
+	plan.Id, plan.MaskedKeyFields = types.StringUnknown(), types.MapUnknown(maskedFieldObjectType)
+	plan.MaskedValueFields = maskedFieldsToMap([]webclient.MaskedField{{Name: "email"}})
+	configState, planState := stateFor(t, r, config), stateFor(t, r, plan)
+	resp := resource.CreateResponse{State: emptyState(t, r)}
+	r.Create(context.Background(), resource.CreateRequest{
+		Config: tfsdk.Config{Schema: configState.Schema, Raw: configState.Raw},
+		Plan:   tfsdk.Plan{Schema: planState.Schema, Raw: planState.Raw}}, &resp)
+
+	if resp.Diagnostics.HasError() || len(summaries(resp.Diagnostics, diag.SeverityWarning)) != 1 {
+		t.Fatalf("diagnostics = %v, expected one warning and no error", resp.Diagnostics)
+	}
+	var got topicConfigResourceData
+	resp.State.Get(context.Background(), &got)
+	if got.Id.ValueString() != "tc1" || !got.MaskedValueFields.Equal(plan.MaskedValueFields) || !got.MaskedKeyFields.Equal(maskedFieldsToMap(nil)) {
+		t.Errorf("state id = %v, key = %v, value = %v; expected tc1, {} and the planned value fields", got.Id, got.MaskedKeyFields, got.MaskedValueFields)
+	}
+}
+
+// An update whose masked fields were not stored saves the other changes and keeps the old masked fields.
+func TestTopicConfigUpdateKeepsOldMaskedFieldsWhenTheMaskedWriteFails(t *testing.T) {
+	r := &topicConfigResource{provider: AxualProvider{client: fakePM(t, maskedWriteFailsPM(t))}}
+	state := testTopicConfigData(map[string]string{})
+	state.KeySchemaVersion, state.ValueSchemaVersion = types.StringNull(), types.StringValue("v1")
+	state.MaskedKeyFields, state.MaskedValueFields = maskedFieldsToMap(nil), maskedFieldsToMap(nil)
+	plan := state
+	plan.RetentionTime = types.Int64Value(172800000)
+	plan.MaskedValueFields = maskedFieldsToMap([]webclient.MaskedField{{Name: "email"}})
+	stateValue, planState := stateFor(t, r, state), stateFor(t, r, plan)
+	resp := resource.UpdateResponse{State: stateValue}
+	r.Update(context.Background(), resource.UpdateRequest{State: stateValue,
+		Config: tfsdk.Config{Schema: planState.Schema, Raw: planState.Raw},
+		Plan:   tfsdk.Plan{Schema: planState.Schema, Raw: planState.Raw}}, &resp)
+
+	if !resp.Diagnostics.HasError() {
+		t.Fatalf("diagnostics = %v, expected an error", resp.Diagnostics)
+	}
+	var got topicConfigResourceData
+	resp.State.Get(context.Background(), &got)
+	if got.RetentionTime.ValueInt64() != 172800000 || len(got.MaskedValueFields.Elements()) != 0 {
+		t.Errorf("state retention = %v, value fields = %v; expected the new retention and the old (empty) fields", got.RetentionTime, got.MaskedValueFields)
 	}
 }

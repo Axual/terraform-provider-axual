@@ -78,8 +78,7 @@ resource "axual_topic_config" "example-with-schema-version" {
   force = true
   properties = {"segment.ms"="600012", "retention.bytes"="-1"}
   masked_value_fields = {
-    "email"       = { strict = true }
-    "address.zip" = {}
+    "gitops1" = { strict = true }
   }
 }
 ```

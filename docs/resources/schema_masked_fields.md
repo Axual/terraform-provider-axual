@@ -31,6 +31,31 @@ Optional:
 
 ## Example Usage
 
+The file `avro-schemas/customer_v1.avsc`:
+
+```json
+{
+  "type": "record",
+  "name": "Customer",
+  "namespace": "io.axual.example",
+  "fields": [
+    { "name": "id", "type": "string" },
+    { "name": "email", "type": "string" },
+    {
+      "name": "address",
+      "type": {
+        "type": "record",
+        "name": "Address",
+        "fields": [
+          { "name": "street", "type": "string" },
+          { "name": "zip", "type": "string" }
+        ]
+      }
+    }
+  ]
+}
+```
+
 ```hcl
 resource "axual_schema_version" "customer_v1" {
   body        = file("avro-schemas/customer_v1.avsc")

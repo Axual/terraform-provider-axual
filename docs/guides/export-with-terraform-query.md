@@ -240,13 +240,14 @@ in the Terraform state only.
 - When you set more than one filter, a resource must match all of them.
 
 `axual_flink_cluster` and `axual_instance_cluster` have no list resource: they need an instance and
-cluster ID. `axual_connect_cluster` has one: it reads every Instance-Cluster of the tenant.
+cluster ID. `axual_schema_masked_fields` has no list resource yet. `axual_connect_cluster` has one: it
+reads every Instance-Cluster of the tenant.
 
 ## Importing a single resource by identity
 
-Every resource except `axual_flink_cluster` and `axual_instance_cluster` also accepts an `identity` in
-an `import` block, as an alternative to `id`. The identity of `axual_connect_cluster` has three
-attributes: `instance_id`, `cluster_id` and `id`.
+Every resource except `axual_flink_cluster`, `axual_instance_cluster` and `axual_schema_masked_fields`
+also accepts an `identity` in an `import` block, as an alternative to `id`. The identity of
+`axual_connect_cluster` has three attributes: `instance_id`, `cluster_id` and `id`.
 
 ```terraform
 import {

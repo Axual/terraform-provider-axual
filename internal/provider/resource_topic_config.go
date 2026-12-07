@@ -335,13 +335,20 @@ func (r *topicConfigResource) Create(ctx context.Context, req resource.CreateReq
 			err = r.readTopicConfigMaskedFields(&data, data.MaskedKeyFields, data.MaskedValueFields)
 		}
 		if err != nil {
-			// Save the topic config without masked fields, so the next apply stores them.
-			data.MaskedKeyFields = maskedFieldsToMap(nil)
-			data.MaskedValueFields = maskedFieldsToMap(nil)
-			resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
-			resp.Diagnostics.AddError("CREATE request error for topic config resource",
-				fmt.Sprintf("The topic config %s was created, but %s", data.Id.ValueString(), err))
-			return
+			// A warning, not an error: an error with state set taints the new topic config, and the next apply
+			// replaces it (deletes the topic on this environment). With the planned fields in the state, the
+			// next refresh finds them missing and the next apply stores them with Update. The plan, not the
+			// configuration, has strict = false for a field set to {}.
+			resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("masked_key_fields"), &data.MaskedKeyFields)...)
+			resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("masked_value_fields"), &data.MaskedValueFields)...)
+			if data.MaskedKeyFields.IsUnknown() {
+				data.MaskedKeyFields = maskedFieldsToMap(nil)
+			}
+			if data.MaskedValueFields.IsUnknown() {
+				data.MaskedValueFields = maskedFieldsToMap(nil)
+			}
+			resp.Diagnostics.AddWarning("Topic config created, but the masked fields were not stored",
+				fmt.Sprintf("The topic config %s was created, but %s. Run terraform apply again to store them.", data.Id.ValueString(), err))
 		}
 	} else {
 		data.MaskedKeyFields = maskedFieldsToMap(nil)
