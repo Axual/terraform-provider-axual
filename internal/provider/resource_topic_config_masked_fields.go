@@ -92,6 +92,39 @@ func (r *topicConfigResource) checkTopicConfigMaskedFields(diags *diag.Diagnosti
 	checkMaskedFieldsAgainstSchema(diags, path.Root(attribute), maskedFieldsFromMap(masked), schemaFields, true)
 }
 
+// planCheckMaskedFields checks new or changed masked fields against the fields of the schema of the topic, so a
+// wrong name fails the plan and not the apply. A side is not checked while its schema version is unknown: a new
+// schema version may add the field.
+func (r *topicConfigResource) planCheckMaskedFields(plan topicConfigResourceData, state *topicConfigResourceData,
+	configKey, configValue types.Map, diags *diag.Diagnostics) {
+	var stateKey, stateValue types.Map
+	if state != nil {
+		stateKey, stateValue = state.MaskedKeyFields, state.MaskedValueFields
+	}
+	checkKey := maskedFieldsToCheck(configKey, stateKey, plan.KeySchemaVersion)
+	checkValue := maskedFieldsToCheck(configValue, stateValue, plan.ValueSchemaVersion)
+	if (!checkKey && !checkValue) || plan.Topic.IsUnknown() {
+		return
+	}
+	topic, err := r.provider.client.GetTopic(plan.Topic.ValueString())
+	if err != nil {
+		diags.AddAttributeError(path.Root("topic"), "Reading the topic failed", err.Error())
+		return
+	}
+	if checkKey && topic.Embedded.KeySchema.Uid != "" {
+		r.checkTopicConfigMaskedFields(diags, "masked_key_fields", configKey, topic.Embedded.KeySchema.Uid)
+	}
+	if checkValue && topic.Embedded.ValueSchema.Uid != "" {
+		r.checkTopicConfigMaskedFields(diags, "masked_value_fields", configValue, topic.Embedded.ValueSchema.Uid)
+	}
+}
+
+// maskedFieldsToCheck reports whether the plan should check one side: it is set, fully known, changed, and its
+// schema version is known.
+func maskedFieldsToCheck(configured, current types.Map, schemaVersion types.String) bool {
+	return fullyKnownMap(configured) && len(configured.Elements()) > 0 && !schemaVersion.IsUnknown() && !configured.Equal(current)
+}
+
 // writeTopicConfigMaskedFields stores the masked fields of both sides. A side that is unknown (left out of the
 // configuration of a new topic config) is sent empty.
 func (r *topicConfigResource) writeTopicConfigMaskedFields(id string, key, value types.Map) error {

@@ -12,7 +12,7 @@
 - Removing the resource unmasks all fields of the schema.
 - To mask a field on one topic config only, use `masked_key_fields` or `masked_value_fields` of `axual_topic_config`.
 - A topic config in the same configuration that masks fields of this schema needs `depends_on = [axual_schema_masked_fields.<name>]`, so the schema is changed first.
-- The provider checks the field names during apply, before it changes anything.
+- The provider checks the field names in the plan when the fields change. When the schema is only known at apply, it checks them during apply, before it changes anything.
 
 {{ .SchemaMarkdown | trimspace }}
 

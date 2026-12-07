@@ -78,8 +78,9 @@ func TestSchemaMaskedFieldsResource(t *testing.T) {
 				),
 			},
 			{
-				// A nested field is named with a dot, like "address.zip"; "address" alone is not a field.
+				// A nested field is named with a dot, like "address.zip"; "address" alone is not a field. The plan fails.
 				Config:      GetProvider() + GetFile("axual_schema_masked_fields_unknown_field.tf"),
+				PlanOnly:    true,
 				ExpectError: regexp.MustCompile(`"address" is not a field of any version of the schema`),
 			},
 			{

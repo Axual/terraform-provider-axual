@@ -175,6 +175,7 @@ func (r *topicConfigResource) ModifyPlan(ctx context.Context, req resource.Modif
 	if r.provider.client == nil || resp.Diagnostics.HasError() {
 		return
 	}
+	r.planCheckMaskedFields(plan, state, configKey, configValue, &resp.Diagnostics)
 	newInfinite := !plan.RetentionTime.IsUnknown() && plan.RetentionTime.ValueInt64() == -1 &&
 		(state == nil || state.RetentionTime.ValueInt64() != -1)
 	newFlush := newFlushProperties(plan.Properties, state)

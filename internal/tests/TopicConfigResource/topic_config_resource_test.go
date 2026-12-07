@@ -387,6 +387,7 @@ func TestTopicConfigMaskedFields(t *testing.T) {
 			},
 			{
 				Config:      files("axual_topic_config_masked_less_strict.tf", "axual_topic_config_masked_schema.tf"),
+				PlanOnly:    true,
 				ExpectError: regexp.MustCompile(`Field is masked strictly on the schema`),
 			},
 			{
@@ -398,6 +399,7 @@ func TestTopicConfigMaskedFields(t *testing.T) {
 			},
 			{
 				Config:      files("axual_topic_config_masked_unknown_field.tf", "axual_topic_config_masked_schema.tf"),
+				PlanOnly:    true,
 				ExpectError: regexp.MustCompile(`"no_such_field" is not a field of any version of the schema`),
 			},
 			{

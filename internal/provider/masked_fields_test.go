@@ -302,3 +302,74 @@ func TestDropEmptyMaskedFields(t *testing.T) {
 		t.Errorf("key = %v, value = %v; expected null and the email field", got.MaskedKeyFields, got.MaskedValueFields)
 	}
 }
+
+// The plan checks new or changed fields, and skips the API when nothing changed or a value is still unknown.
+func TestSchemaMaskedFieldsPlanCheck(t *testing.T) {
+	email := maskedFieldsToMap([]webclient.MaskedField{{Name: "email"}})
+	typo := maskedFieldsToMap([]webclient.MaskedField{{Name: "emial"}})
+	unknownStrict := types.MapValueMust(maskedFieldObjectType, map[string]attr.Value{
+		"emial": types.ObjectValueMust(maskedFieldAttrTypes, map[string]attr.Value{"strict": types.BoolUnknown()}),
+	})
+	stored := &schemaMaskedFieldsResourceData{Schema: types.StringValue("s1"), Fields: typo}
+	for name, tc := range map[string]struct {
+		state      *schemaMaskedFieldsResourceData
+		plan       schemaMaskedFieldsResourceData
+		wantErrors []string
+		wantCalls  int
+	}{
+		"new, known field": {nil, schemaMaskedFieldsResourceData{Schema: types.StringValue("s1"), Fields: email}, nil, 1},
+		"new, wrong field": {nil, schemaMaskedFieldsResourceData{Schema: types.StringValue("s1"), Fields: typo}, []string{"Unknown field"}, 1},
+		"changed":          {stored, schemaMaskedFieldsResourceData{Schema: types.StringValue("s1"), Fields: email}, nil, 1},
+		"unchanged":        {stored, *stored, nil, 0},
+		"no fields":        {nil, schemaMaskedFieldsResourceData{Schema: types.StringValue("s1"), Fields: maskedFieldsToMap(nil)}, nil, 0},
+		"schema unknown":   {nil, schemaMaskedFieldsResourceData{Schema: types.StringUnknown(), Fields: typo}, nil, 0},
+		"strict unknown":   {nil, schemaMaskedFieldsResourceData{Schema: types.StringValue("s1"), Fields: unknownStrict}, nil, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			r := &schemaMaskedFieldsResource{provider: AxualProvider{client: fakePM(t, func(w http.ResponseWriter, req *http.Request) {
+				calls++
+				if req.Method != http.MethodGet || req.URL.Path != "/schemas/s1/fields" {
+					t.Errorf("unexpected %s %s", req.Method, req.URL.Path)
+				}
+				_, _ = w.Write([]byte(`{"fields":[{"name":"email","isMasked":false,"isStrict":false}]}`))
+			})}}
+			state := emptyState(t, r)
+			if tc.state != nil {
+				state = stateFor(t, r, tc.state)
+			}
+			planned := stateFor(t, r, tc.plan)
+			resp := resource.ModifyPlanResponse{Plan: tfsdk.Plan{Schema: planned.Schema, Raw: planned.Raw}}
+			r.ModifyPlan(context.Background(), resource.ModifyPlanRequest{State: state, Plan: resp.Plan}, &resp)
+			if got := summaries(resp.Diagnostics, diag.SeverityError); strings.Join(got, "|") != strings.Join(tc.wantErrors, "|") {
+				t.Errorf("errors = %v, expected %v", got, tc.wantErrors)
+			}
+			if calls != tc.wantCalls {
+				t.Errorf("API calls = %d, expected %d", calls, tc.wantCalls)
+			}
+		})
+	}
+}
+
+func TestMaskedFieldsToCheck(t *testing.T) {
+	email := maskedFieldsToMap([]webclient.MaskedField{{Name: "email"}})
+	phone := maskedFieldsToMap([]webclient.MaskedField{{Name: "phone"}})
+	known, unknown := types.StringValue("v1"), types.StringUnknown()
+	for name, tc := range map[string]struct {
+		configured, current types.Map
+		schemaVersion       types.String
+		want                bool
+	}{
+		"new":                    {email, types.MapNull(maskedFieldObjectType), known, true},
+		"changed":                {email, phone, known, true},
+		"unchanged":              {email, email, known, false},
+		"left out":               {types.MapNull(maskedFieldObjectType), phone, known, false},
+		"empty":                  {maskedFieldsToMap(nil), phone, known, false},
+		"schema version unknown": {email, phone, unknown, false},
+		"no state":               {email, types.Map{}, known, true},
+	} {
+		if got := maskedFieldsToCheck(tc.configured, tc.current, tc.schemaVersion); got != tc.want {
+			t.Errorf("%s: got %v, expected %v", name, got, tc.want)
+		}
+	}
+}
