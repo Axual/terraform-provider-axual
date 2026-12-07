@@ -120,6 +120,7 @@ func listSpecs() []listSpec {
 			newResource: NewTopicConfigResource,
 			filters:     []listFilter{filterTopic, filterEnv, filterTopicConfigOwners},
 			find:        findTopicConfigs,
+			adjust:      dropEmptyMaskedFields,
 		},
 		{
 			typeName:    "axual_topic_browse_permissions",
@@ -626,6 +627,20 @@ func topicConfigItems(c *webclient.Client, f map[string]string) ([]webclient.Lis
 
 func topicConfigName(it webclient.ListItem) string {
 	return fmt.Sprintf("%s on %s", it.Embedded("stream", "name"), it.Embedded("environment", "shortName"))
+}
+
+// dropEmptyMaskedFields leaves empty masked fields out of a generated topic config. With `= {}` in the
+// configuration, the next apply would remove fields that are masked later in Self-Service.
+func dropEmptyMaskedFields(ctx context.Context, state *tfsdk.State) diag.Diagnostics {
+	var diags diag.Diagnostics
+	for _, attribute := range []string{"masked_key_fields", "masked_value_fields"} {
+		var fields types.Map
+		diags.Append(state.GetAttribute(ctx, path.Root(attribute), &fields)...)
+		if knownMap(fields) && len(fields.Elements()) == 0 {
+			diags.Append(state.SetAttribute(ctx, path.Root(attribute), types.MapNull(maskedFieldObjectType))...)
+		}
+	}
+	return diags
 }
 
 func findTopicConfigs(_ context.Context, c *webclient.Client, f map[string]string) ([]listFound, error) {
