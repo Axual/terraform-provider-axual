@@ -147,6 +147,10 @@ so fields masked later in Self-Service are kept. Masked fields that the topic co
 exported, and Terraform then owns them: the next apply removes a field masked later in Self-Service
 unless you add it to the configuration too.
 
+`axual_schema_masked_fields` returns only schemas that have at least one masked field. It reads the
+fields of each schema with its own API call, so in a tenant with many schemas set the `schema`
+filter.
+
 ## Things to know
 
 - **Secrets are not exported.** Terraform leaves sensitive values out of generated configuration and
@@ -219,6 +223,7 @@ unless you add it to the configuration too.
 | `axual_topic_config` | `topic`, `environment`, `owners` |
 | `axual_topic_browse_permissions` | `topic`, `environment`, `owners` |
 | `axual_schema_version` | `schema` |
+| `axual_schema_masked_fields` | `schema` |
 | `axual_application_principal` | `application`, `environment`, `owners` |
 | `axual_application_credential` | `application`, `environment`, `owners` |
 | `axual_application_access_grant` | `application`, `topic`, `environment`, `owners`, `access_type`, `status` |
@@ -245,13 +250,11 @@ unless you add it to the configuration too.
 - When you set more than one filter, a resource must match all of them.
 
 `axual_flink_cluster` and `axual_instance_cluster` have no list resource: they need an instance and
-cluster ID. `axual_schema_masked_fields` has no list resource yet. `axual_connect_cluster` has one: it
-reads every Instance-Cluster of the tenant.
+cluster ID. `axual_connect_cluster` has one: it reads every Instance-Cluster of the tenant.
 
 ## Importing a single resource by identity
 
-Every resource except `axual_flink_cluster`, `axual_instance_cluster` and `axual_schema_masked_fields`
-also accepts an `identity` in an `import` block, as an alternative to `id`. The identity of
+Every resource except `axual_flink_cluster` and `axual_instance_cluster` also accepts an `identity` in an `import` block, as an alternative to `id`. The identity of
 `axual_connect_cluster` has three attributes: `instance_id`, `cluster_id` and `id`.
 
 ```terraform
@@ -265,5 +268,5 @@ import {
 
 `axual_application_access_grant_decision` uses four identity attributes: `topic`, `environment`,
 `access_type` and `application`. The deprecated `axual_application_access_grant_approval` and
-`axual_application_access_grant_rejection` use `application_access_grant` as the identity attribute, and `axual_topic_browse_permissions` uses
-`topic_config`, the same values they take as an import ID.
+`axual_application_access_grant_rejection` use `application_access_grant` as the identity attribute, `axual_topic_browse_permissions` uses
+`topic_config`, and `axual_schema_masked_fields` uses `schema`, the same values they take as an import ID.
