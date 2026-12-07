@@ -263,7 +263,7 @@ func TestSchemaFilterIsExact(t *testing.T) {
 	}
 }
 
-// Only schemas with a masked field are listed; a schema the user may not read is marked forbidden.
+// Only schemas with a masked field are listed; a schema deleted during the list is skipped.
 func TestSchemaMaskedFieldsList(t *testing.T) {
 	c := fakeAPI(t, map[string]struct {
 		status int
@@ -272,12 +272,11 @@ func TestSchemaMaskedFieldsList(t *testing.T) {
 		"/schemas":           {http.StatusOK, `{"_embedded":{"schemas":[{"uid":"s1","name":"io.axual.A"},{"uid":"s2","name":"io.axual.B"},{"uid":"s3","name":"io.axual.C"}]}}`},
 		"/schemas/s1/fields": {http.StatusOK, `{"fields":[{"name":"email","isMasked":true,"isStrict":true},{"name":"id","isMasked":false}]}`},
 		"/schemas/s2/fields": {http.StatusOK, `{"fields":[{"name":"id","isMasked":false}]}`},
-		"/schemas/s3/fields": {http.StatusForbidden, `{"detail":"Access Denied"}`},
+		"/schemas/s3/fields": {http.StatusNotFound, `{"detail":"Not Found"}`},
 	})
 	found, err := findSchemaMaskedFields(context.Background(), c, map[string]string{})
-	if err != nil || len(found) != 2 || found[0].id != "s1" || found[0].forbidden || found[0].displayName != "io.axual.A" ||
-		found[1].id != "s3" || !found[1].forbidden {
-		t.Errorf("found %+v, %v; expected s1, and s3 forbidden", found, err)
+	if err != nil || len(found) != 1 || found[0].id != "s1" || found[0].forbidden || found[0].displayName != "io.axual.A" {
+		t.Errorf("found %+v, %v; expected only s1", found, err)
 	}
 }
 

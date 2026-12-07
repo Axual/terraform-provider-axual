@@ -3,12 +3,12 @@
 page_title: "axual_schema_masked_fields List Resource - terraform-provider-axual"
 subcategory: ""
 description: |-
-  Lists the masked fields of schemas. Only schemas that have at least one masked field are returned. Schemas whose fields you may not read are left out with a warning.
+  Lists the masked fields of schemas. Only schemas that have at least one masked field are returned. Schemas of other owners are returned too; changing their masked fields needs the schema owner or SCHEMA_ADMIN.
 ---
 
 # axual_schema_masked_fields (List Resource)
 
-Lists the masked fields of schemas. Only schemas that have at least one masked field are returned. Schemas whose fields you may not read are left out with a warning.
+Lists the masked fields of schemas. Only schemas that have at least one masked field are returned. Schemas of other owners are returned too; changing their masked fields needs the schema owner or SCHEMA_ADMIN.
 
 
 

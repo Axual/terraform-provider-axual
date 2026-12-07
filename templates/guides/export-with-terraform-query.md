@@ -149,7 +149,8 @@ unless you add it to the configuration too.
 
 `axual_schema_masked_fields` returns only schemas that have at least one masked field. It reads the
 fields of each schema with its own API call, so in a tenant with many schemas set the `schema`
-filter.
+filter. It also returns schemas of other owners: only the schema owner or `SCHEMA_ADMIN` can change
+their masked fields.
 
 ## Things to know
 
@@ -254,8 +255,9 @@ cluster ID. `axual_connect_cluster` has one: it reads every Instance-Cluster of 
 
 ## Importing a single resource by identity
 
-Every resource except `axual_flink_cluster` and `axual_instance_cluster` also accepts an `identity` in an `import` block, as an alternative to `id`. The identity of
-`axual_connect_cluster` has three attributes: `instance_id`, `cluster_id` and `id`.
+Every resource except `axual_flink_cluster` and `axual_instance_cluster` also accepts an `identity`
+in an `import` block, as an alternative to `id`. The identity of `axual_connect_cluster` has three
+attributes: `instance_id`, `cluster_id` and `id`.
 
 ```terraform
 import {

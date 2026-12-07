@@ -141,7 +141,7 @@ func listSpecs() []listSpec {
 		{
 			typeName:    "axual_schema_masked_fields",
 			attr:        "schema",
-			description: "Lists the masked fields of schemas. Only schemas that have at least one masked field are returned. Schemas whose fields you may not read are left out with a warning.",
+			description: "Lists the masked fields of schemas. Only schemas that have at least one masked field are returned. Schemas of other owners are returned too; changing their masked fields needs the schema owner or SCHEMA_ADMIN.",
 			newResource: NewSchemaMaskedFieldsResource,
 			filters:     []listFilter{{"schema", "Only the schema with this exact full name, for example `io.axual.example.Person`."}},
 			find:        findSchemaMaskedFields,
@@ -719,11 +719,6 @@ func findSchemaMaskedFields(_ context.Context, c *webclient.Client, f map[string
 			continue
 		}
 		fields, err := c.GetSchemaFields(it.String("uid"))
-		var httpErr *webclient.HTTPError
-		if errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusForbidden {
-			out = append(out, listFound{id: it.String("uid"), displayName: name, forbidden: true})
-			continue
-		}
 		if isGone(err) {
 			continue
 		}
