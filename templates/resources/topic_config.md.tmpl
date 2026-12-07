@@ -18,6 +18,7 @@
 - Fields that the schema masks (`axual_schema_masked_fields`) are masked anyway. A field that the schema masks strictly cannot be less strict on the topic config.
 - The provider checks the field names and the strict setting during apply, before it changes anything. Only a missing schema version fails in the plan.
 - When the schema also masks a field, the plan does not show it if the field is removed from the topic config in Self-Service, because browsing still masks it.
+- When Platform Manager cannot give the masked fields, refresh warns and keeps the masked fields of the state. A topic config without a schema version does not read them.
 
 {{ .SchemaMarkdown | trimspace }}
 

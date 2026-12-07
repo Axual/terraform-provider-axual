@@ -142,6 +142,11 @@ The plan shows the resources as `will be imported`. Nothing is created on the pl
 and a deployment can also show an update the first time: the private key and `autostart` are stored
 in the Terraform state only.
 
+An empty `masked_key_fields` or `masked_value_fields` of a topic config is left out of the export,
+so fields masked later in Self-Service are kept. Masked fields that the topic config already has are
+exported, and Terraform then owns them: the next apply removes a field masked later in Self-Service
+unless you add it to the configuration too.
+
 ## Things to know
 
 - **Secrets are not exported.** Terraform leaves sensitive values out of generated configuration and

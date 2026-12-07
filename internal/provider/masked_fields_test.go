@@ -216,3 +216,89 @@ func TestTopicConfigUpdateKeepsOldMaskedFieldsWhenTheMaskedWriteFails(t *testing
 		t.Errorf("state retention = %v, value fields = %v; expected the new retention and the old (empty) fields", got.RetentionTime, got.MaskedValueFields)
 	}
 }
+
+// readPM is a Platform Manager with topic config tc1 that has the given value schema version ("" for none).
+// A GET of its fields answers fieldsStatus.
+func readPM(t *testing.T, valueSchemaVersion string, fieldsStatus int, fieldsRead *bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method + " " + req.URL.Path {
+		case "GET /stream_configs/tc1":
+			_, _ = w.Write([]byte(`{"uid":"tc1","partitions":1,"retentionTime":172800000,"properties":{},"_embedded":{"stream":{"uid":"t1"},"environment":{"uid":"e1"}}}`))
+		case "GET /stream_configs/tc1/keySchemaVersion":
+			w.WriteHeader(http.StatusNotFound)
+		case "GET /stream_configs/tc1/valueSchemaVersion":
+			if valueSchemaVersion == "" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write([]byte(`{"uid":"` + valueSchemaVersion + `"}`))
+		case "GET /stream_configs/tc1/fields":
+			*fieldsRead = true
+			w.WriteHeader(fieldsStatus)
+			if fieldsStatus == http.StatusOK {
+				_, _ = w.Write([]byte(`{"keyFields":[],"valueFields":[{"name":"phone","isMasked":true,"isMaskedEditable":true}]}`))
+			}
+		default:
+			t.Errorf("unexpected %s %s", req.Method, req.URL.Path)
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}
+}
+
+// A failed read of the masked fields gives a warning and keeps the masked fields of the state, so the plan
+// does not stop. A topic config without schema versions does not read its masked fields at all.
+func TestTopicConfigReadOfMaskedFields(t *testing.T) {
+	email := maskedFieldsToMap([]webclient.MaskedField{{Name: "email"}})
+	phone := maskedFieldsToMap([]webclient.MaskedField{{Name: "phone"}})
+	for name, tc := range map[string]struct {
+		valueSchemaVersion string
+		fieldsStatus       int
+		wantRead           bool
+		wantWarnings       int
+		wantValueFields    types.Map
+	}{
+		"read":              {"v1", http.StatusOK, true, 0, phone},
+		"read fails":        {"v1", http.StatusInternalServerError, true, 1, email},
+		"no schema version": {"", http.StatusInternalServerError, false, 0, maskedFieldsToMap(nil)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fieldsRead := false
+			r := &topicConfigResource{provider: AxualProvider{client: fakePM(t, readPM(t, tc.valueSchemaVersion, tc.fieldsStatus, &fieldsRead))}}
+			state := testTopicConfigData(map[string]string{})
+			state.KeySchemaVersion, state.ValueSchemaVersion = types.StringNull(), types.StringValue("v1")
+			state.MaskedKeyFields, state.MaskedValueFields = maskedFieldsToMap(nil), email
+			stateValue := stateFor(t, r, state)
+			resp := resource.ReadResponse{State: stateValue}
+			r.Read(context.Background(), resource.ReadRequest{State: stateValue}, &resp)
+
+			if resp.Diagnostics.HasError() || len(summaries(resp.Diagnostics, diag.SeverityWarning)) != tc.wantWarnings {
+				t.Fatalf("diagnostics = %v, expected %d warnings and no error", resp.Diagnostics, tc.wantWarnings)
+			}
+			if fieldsRead != tc.wantRead {
+				t.Errorf("fields read = %v, expected %v", fieldsRead, tc.wantRead)
+			}
+			var got topicConfigResourceData
+			resp.State.Get(context.Background(), &got)
+			if !got.MaskedValueFields.Equal(tc.wantValueFields) {
+				t.Errorf("value fields = %v, expected %v", got.MaskedValueFields, tc.wantValueFields)
+			}
+		})
+	}
+}
+
+// An exported topic config leaves empty masked fields out, so fields masked later in Self-Service are kept.
+func TestDropEmptyMaskedFields(t *testing.T) {
+	r := &topicConfigResource{}
+	data := testTopicConfigData(map[string]string{})
+	data.MaskedKeyFields = maskedFieldsToMap(nil)
+	data.MaskedValueFields = maskedFieldsToMap([]webclient.MaskedField{{Name: "email"}})
+	state := stateFor(t, r, data)
+	if diags := dropEmptyMaskedFields(context.Background(), &state); diags.HasError() {
+		t.Fatal(diags)
+	}
+	var got topicConfigResourceData
+	state.Get(context.Background(), &got)
+	if !got.MaskedKeyFields.IsNull() || !got.MaskedValueFields.Equal(data.MaskedValueFields) {
+		t.Errorf("key = %v, value = %v; expected null and the email field", got.MaskedKeyFields, got.MaskedValueFields)
+	}
+}

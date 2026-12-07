@@ -383,9 +383,13 @@ func (r *topicConfigResource) Read(ctx context.Context, req resource.ReadRequest
 
 	tflog.Info(ctx, "mapping the resource")
 	mapTopicConfigResponseToData(ctx, &data, topicConfig)
-	if err := r.readTopicConfigMaskedFields(&data, data.MaskedKeyFields, data.MaskedValueFields); err != nil {
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to read topic config: %s", err))
-		return
+	if data.KeySchemaVersion.IsNull() && data.ValueSchemaVersion.IsNull() {
+		// Platform Manager shows no masked fields on a side without a schema version.
+		data.MaskedKeyFields, data.MaskedValueFields = maskedFieldsToMap(nil), maskedFieldsToMap(nil)
+	} else if err := r.readTopicConfigMaskedFields(&data, data.MaskedKeyFields, data.MaskedValueFields); err != nil {
+		// A warning, so a failed read of the masked fields does not stop every plan. The state keeps the old values.
+		resp.Diagnostics.AddWarning("Masked fields of the topic config not read",
+			fmt.Sprintf("The masked fields of topic config %s keep their earlier values, because %s", data.Id.ValueString(), err))
 	}
 
 	tflog.Info(ctx, "saving the resource to state")
