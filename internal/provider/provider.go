@@ -151,6 +151,7 @@ func (p *AxualProvider) Resources(_ context.Context) []func() resource.Resource 
 	out := []func() resource.Resource{
 		func() resource.Resource { return NewFlinkClusterResource(*p) },
 		func() resource.Resource { return NewInstanceClusterResource(*p) },
+		func() resource.Resource { return NewSchemaMaskedFieldsResource(*p) },
 	}
 	for _, spec := range listSpecs() {
 		if spec.ownIdentity {
@@ -194,6 +195,8 @@ func (p *AxualProvider) DataSources(ctx context.Context) []func() datasource.Dat
 		func() datasource.DataSource { return NewConnectClusterDataSource(*p) },
 		func() datasource.DataSource { return NewClusterDataSource(*p) },
 		func() datasource.DataSource { return NewTenantDataSource(*p) },
+		func() datasource.DataSource { return NewConfidentialityLevelDataSource(*p) },
+		func() datasource.DataSource { return NewIntegrityLevelDataSource(*p) },
 	}
 }
 

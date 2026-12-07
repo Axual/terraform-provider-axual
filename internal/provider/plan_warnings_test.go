@@ -1,6 +1,7 @@
 package provider
 
 import (
+	webclient "axual-webclient"
 	"context"
 	"io"
 	"net/http"
@@ -85,6 +86,7 @@ func testTopicConfigData(properties map[string]string) topicConfigResourceData {
 		Partitions: types.Int64Value(1), RetentionTime: types.Int64Value(86400000), Topic: types.StringValue("t1"),
 		Environment: types.StringValue("e1"), KeySchemaVersion: types.StringValue("k1"), ValueSchemaVersion: types.StringNull(),
 		Id: types.StringValue("tc1"), Properties: props, Force: types.BoolValue(false),
+		MaskedKeyFields: types.MapNull(maskedFieldObjectType), MaskedValueFields: types.MapNull(maskedFieldObjectType),
 	}
 }
 
@@ -401,6 +403,39 @@ func TestTopicConfigUpdateRefusesARemovedSchemaVersion(t *testing.T) {
 	r.Update(ctx, resource.UpdateRequest{Plan: tfsdk.Plan{Schema: planned.Schema, Raw: planned.Raw}, State: state}, &resp)
 	if got := summaries(resp.Diagnostics, diag.SeverityError); len(got) != 1 || got[0] != "key_schema_version cannot be removed" || calls != 0 {
 		t.Errorf("errors = %v after %d calls, expected only \"key_schema_version cannot be removed\" and no call", got, calls)
+	}
+}
+
+// A left-out masked_key_fields keeps its state value in the plan, so the schema version check reads the
+// configuration: removing key_schema_version (for a -replace) must not fail on masked fields of the state.
+func TestTopicConfigMaskedFieldsCheckReadsTheConfig(t *testing.T) {
+	ctx := context.Background()
+	r := &topicConfigResource{provider: AxualProvider{}}
+	masked := maskedFieldsToMap([]webclient.MaskedField{{Name: "email"}})
+	state := testTopicConfigData(map[string]string{})
+	state.MaskedKeyFields = masked
+	for name, tc := range map[string]struct {
+		configMasked types.Map
+		wantErrors   []string
+	}{
+		"left out":   {types.MapNull(maskedFieldObjectType), nil},
+		"configured": {masked, []string{"masked_key_fields needs key_schema_version"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			plan := testTopicConfigData(map[string]string{})
+			plan.KeySchemaVersion = types.StringNull()
+			plan.MaskedKeyFields = masked
+			config := plan
+			config.MaskedKeyFields = tc.configMasked
+			planned, configured := stateFor(t, r, plan), stateFor(t, r, config)
+			req := resource.ModifyPlanRequest{Plan: tfsdk.Plan{Schema: planned.Schema, Raw: planned.Raw},
+				Config: tfsdk.Config{Schema: configured.Schema, Raw: configured.Raw}, State: stateFor(t, r, state)}
+			resp := resource.ModifyPlanResponse{Plan: req.Plan}
+			r.ModifyPlan(ctx, req, &resp)
+			if got := summaries(resp.Diagnostics, diag.SeverityError); strings.Join(got, "|") != strings.Join(tc.wantErrors, "|") {
+				t.Errorf("errors = %v, expected %v", got, tc.wantErrors)
+			}
+		})
 	}
 }
 

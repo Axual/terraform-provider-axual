@@ -1,0 +1,33 @@
+{
+  "type": "record",
+  "name": "MaskingTest",
+  "namespace": "io.axual.qa.masking",
+  "doc": "Schema for the masked fields tests.",
+  "fields": [
+    {
+      "name": "id",
+      "type": "string"
+    },
+    {
+      "name": "email",
+      "type": "string"
+    },
+    {
+      "name": "address",
+      "type": {
+        "type": "record",
+        "name": "Address",
+        "fields": [
+          {
+            "name": "street",
+            "type": "string"
+          },
+          {
+            "name": "zip",
+            "type": "string"
+          }
+        ]
+      }
+    }
+  ]
+}
