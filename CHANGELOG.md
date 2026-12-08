@@ -19,6 +19,7 @@ All notable changes to this project will be documented in this file.
 * `managers` on the `axual_group` data source, and `viewers` on the `axual_topic`, `axual_application` and `axual_environment` data sources, so a data source shows the same lists as its resource. An empty list is `[]`, not null (AXPD-9556)
 
 ### Fixed
+* `axual_application_principal`: when the create of a principal succeeds but a later step fails (for example the activation of a Connector principal), the principal is now saved to state, and the next apply replaces it. Before, it stayed on Platform Manager without state, and the next apply failed with a "duplicate principal" error
 * A `422` answer of Platform Manager now shows its message, for example why a Kafka Connect cluster was refused. Before, the error said only `unprocessable entity` (AXPD-12854)
 * An `axual_user` update sends the roles only when they change, so a user without TENANT_ADMIN can change their own user (AXPD-12883)
 * Removing `key_schema_version` or `value_schema_version` from an `axual_topic_config` gives a plan warning and a clear error at apply, instead of "Provider produced inconsistent result after apply". A `-replace` of the topic config and `terraform destroy` still work (AXPD-12883)

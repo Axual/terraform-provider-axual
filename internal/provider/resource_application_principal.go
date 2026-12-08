@@ -214,6 +214,11 @@ func (r *applicationPrincipalResource) Create(ctx context.Context, req resource.
 	returnedUid := strings.ReplaceAll(trimmedResponse, fmt.Sprintf("%s/%s", r.provider.client.ApiURL, "application_principals/"), "")
 
 	data.Id = types.StringValue(returnedUid)
+	// Save now: when a later step fails, Terraform still knows the principal and replaces it on the next apply.
+	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 
 	application, err := r.provider.client.GetApplication(data.Application.ValueString())
 	if err != nil {
