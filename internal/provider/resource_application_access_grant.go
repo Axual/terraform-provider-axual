@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -39,6 +40,9 @@ type applicationAccessGrantData struct {
 	AccessType    types.String `tfsdk:"access_type"`
 	RequestAgain  types.String `tfsdk:"request_again"`
 	decisionFields
+	TopicConfig           types.String `tfsdk:"topic_config"`
+	ApplicationPrincipal  types.String `tfsdk:"application_principal"`
+	ApplicationCredential types.String `tfsdk:"application_credential"`
 }
 
 func (r *applicationAccessGrantResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -89,7 +93,27 @@ func (r *applicationAccessGrantResource) Schema(ctx context.Context, req resourc
 			"decision_reason": decisionReasonAttribute(),
 			"decided_at":      decidedAtAttribute(),
 			"decided_by":      decidedByAttribute(),
+			"topic_config": linkAttribute("The `axual_topic_config.<name>.id` of this topic and environment. " +
+				"Terraform then creates the grant after the topic config, and removes it before the topic config. Must be the config of the same topic and environment."),
+			"application_principal": linkAttribute("The `axual_application_principal.<name>.id` of this application and environment. " +
+				"Terraform then creates the grant after the principal, and removes it before the principal. A change, for example a new principal, is an in-place update."),
+			"application_credential": linkAttribute("The `axual_application_credential.<name>.id` of this application and environment. " +
+				"Like `application_principal`, for an application that uses a credential (SASL)."),
 		},
+	}
+}
+
+// checkLinks checks the link attributes that are new or changed.
+func (r *applicationAccessGrantResource) checkLinks(plan, state applicationAccessGrantData, diags *diag.Diagnostics) {
+	app, topic, env := plan.ApplicationId.ValueString(), plan.TopicId.ValueString(), plan.EnvironmentId.ValueString()
+	if id, ok := linkToCheck(plan.TopicConfig, state.TopicConfig); ok {
+		checkTopicConfigLink(r.provider, path.Root("topic_config"), id, topic, env, diags)
+	}
+	if id, ok := linkToCheck(plan.ApplicationPrincipal, state.ApplicationPrincipal); ok {
+		checkPrincipalLink(r.provider, path.Root("application_principal"), id, app, env, diags)
+	}
+	if id, ok := linkToCheck(plan.ApplicationCredential, state.ApplicationCredential); ok {
+		checkCredentialLink(r.provider, path.Root("application_credential"), id, app, env, diags)
 	}
 }
 
@@ -99,6 +123,10 @@ func (r *applicationAccessGrantResource) Create(ctx context.Context, req resourc
 	diags := req.Config.Get(ctx, &data)
 	resp.Diagnostics.Append(diags...)
 
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	r.checkLinks(data, applicationAccessGrantData{}, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -112,7 +140,7 @@ func (r *applicationAccessGrantResource) Create(ctx context.Context, req resourc
 
 	ApplicationAccessGrant, err := r.provider.client.CreateApplicationAccessGrant(applicationAccessGrantRequestData)
 	if err != nil {
-		resp.Diagnostics.AddError("Error creating Application Access Grant", fmt.Sprintf("Error message: %s", err.Error()))
+		resp.Diagnostics.AddError("Error creating Application Access Grant", withOrderingHint(fmt.Sprintf("Error message: %s", err.Error())))
 		return
 	}
 
@@ -189,7 +217,11 @@ For detailed instructions, see: https://registry.terraform.io/providers/Axual/ax
 		return
 	}
 
-	// Only request_again can change in place.
+	// Only request_again and the link attributes can change in place. A link is not sent.
+	r.checkLinks(plan, state, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 	g, err := r.provider.client.GetGrantView(state.Id.ValueString())
 	if err != nil {
 		resp.Diagnostics.AddError("Failed to read Application Access Grant", err.Error())
@@ -212,8 +244,10 @@ For detailed instructions, see: https://registry.terraform.io/providers/Axual/ax
 		}
 	}
 	plan.Id = state.Id
-	plan.Status = types.StringValue(g.Status)
-	plan.decisionFields = decisionFieldsOf(*g)
+	if plan.Status.IsUnknown() {
+		plan.Status = types.StringValue(g.Status)
+		plan.decisionFields = decisionFieldsOf(*g)
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -248,6 +282,10 @@ func (r *applicationAccessGrantResource) ModifyPlan(ctx context.Context, req res
 	changed := !plan.RequestAgain.Equal(state.RequestAgain) && !plan.RequestAgain.IsNull()
 	closed := status == "Rejected" || status == "Revoked" || status == "Cancelled"
 	if !changed && !closed {
+		// Only a link changed: nothing is sent, so the status stays.
+		plan.Status = state.Status
+		plan.decisionFields = state.decisionFields
+		resp.Diagnostics.Append(resp.Plan.Set(ctx, &plan)...)
 		return
 	}
 	name := grantName(webclient.GrantView{ApplicationUid: state.ApplicationId.ValueString(), AccessType: state.AccessType.ValueString(),

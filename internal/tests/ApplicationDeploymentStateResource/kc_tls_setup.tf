@@ -50,21 +50,22 @@ data "axual_connect_cluster" "kc_tls" {
 
 # The deployment's target is known, so the private key goes straight to the Connect cluster's Vault.
 resource "axual_application_principal" "kc_tls" {
-  environment = axual_environment.kc_tls.id
-  application = axual_application.kc_tls.id
-  principal   = file("{{CERTS}}/connector-cert.crt")
-  private_key = file("{{CERTS}}/connector-cert.key")
-  active      = true
-  depends_on  = [axual_application_deployment.kc_tls]
+  environment            = axual_environment.kc_tls.id
+  application            = axual_application.kc_tls.id
+  principal              = file("{{CERTS}}/connector-cert.crt")
+  private_key            = file("{{CERTS}}/connector-cert.key")
+  active                 = true
+  application_deployment = axual_application_deployment.kc_tls.id
 }
 
 # After the principal, so a destroy revokes the grant before it deletes the principal.
 resource "axual_application_access_grant" "kc_tls" {
-  application = axual_application.kc_tls.id
-  topic       = axual_topic.kc_tls.id
-  environment = axual_environment.kc_tls.id
-  access_type = "CONSUMER"
-  depends_on  = [axual_topic_config.kc_tls, axual_application_principal.kc_tls]
+  application           = axual_application.kc_tls.id
+  topic                 = axual_topic.kc_tls.id
+  environment           = axual_environment.kc_tls.id
+  access_type           = "CONSUMER"
+  topic_config          = axual_topic_config.kc_tls.id
+  application_principal = axual_application_principal.kc_tls.id
 }
 
 resource "axual_application_access_grant_decision" "kc_tls" {

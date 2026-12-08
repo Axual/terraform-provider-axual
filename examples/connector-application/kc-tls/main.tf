@@ -42,10 +42,6 @@ resource "axual_topic" "example" {
   retention_policy = "delete"
   properties       = {}
   description      = "Topic the KC+TLS connector reads"
-
-  # A topic has no reference to the environment, so without this Terraform destroys both at the same
-  # time, and their server-side cleanups collide on the same access grant.
-  depends_on = [axual_environment.example]
 }
 
 resource "axual_topic_config" "example" {
@@ -84,24 +80,26 @@ resource "axual_application_deployment" "example" {
   }
 }
 
-# 2. The principal, active. It depends on the deployment, so its key goes to the Connect cluster's Vault.
+# 2. The principal, active. application_deployment makes Terraform create the deployment first, so
+# the key goes to the Connect cluster's Vault.
 resource "axual_application_principal" "example" {
-  environment = axual_environment.example.id
-  application = axual_application.example.id
-  principal   = file("certs/connector-cert.pem")        # the connector's certificate (chain), PEM
-  private_key = file("certs/connector-private-key.key") # the connector's private key, PEM
-  active      = true
-  depends_on  = [axual_application_deployment.example]
+  environment            = axual_environment.example.id
+  application            = axual_application.example.id
+  principal              = file("certs/connector-cert.pem")        # the connector's certificate (chain), PEM
+  private_key            = file("certs/connector-private-key.key") # the connector's private key, PEM
+  active                 = true
+  application_deployment = axual_application_deployment.example.id
 }
 
-# 3. Topic access. The grant depends on the principal, so a destroy revokes it before it deletes the
-# principal.
+# 3. Topic access. application_principal makes Terraform create the principal first, and revoke
+# the grant before it deletes the principal.
 resource "axual_application_access_grant" "example" {
-  application = axual_application.example.id
-  topic       = axual_topic.example.id
-  environment = axual_environment.example.id
-  access_type = "CONSUMER"
-  depends_on  = [axual_topic_config.example, axual_application_principal.example]
+  application           = axual_application.example.id
+  topic                 = axual_topic.example.id
+  environment           = axual_environment.example.id
+  access_type           = "CONSUMER"
+  topic_config          = axual_topic_config.example.id
+  application_principal = axual_application_principal.example.id
 }
 
 resource "axual_application_access_grant_decision" "example" {
@@ -110,11 +108,12 @@ resource "axual_application_access_grant_decision" "example" {
 }
 
 # 4. Run it. To stop the connector, change state to "STOPPED" and apply. Removing this resource
-# stops the connector and removes it from the Connect cluster.
+# stops the connector and removes it from the Connect cluster. access_grants makes Terraform approve
+# the grant before the start, and stop the connector before it revokes the grant.
 resource "axual_application_deployment_state" "example" {
   application_deployment = axual_application_deployment.example.id
   state                  = "RUNNING"
-  depends_on             = [axual_application_access_grant_decision.example, axual_application_principal.example]
+  access_grants          = [axual_application_access_grant_decision.example.grant_id]
 }
 
 output "current_state" {

@@ -48,11 +48,12 @@ resource "axual_application_principal" "tf-query-principal" {
 }
 
 resource "axual_application_access_grant" "tf-query-producer-grant" {
-  application = axual_application.tf-query-connector.id
-  topic       = axual_topic.tf-query-topic.id
-  environment = axual_environment.tf-query-env.id
-  access_type = "PRODUCER"
-  depends_on  = [axual_topic_config.tf-query-topic-config, axual_application_principal.tf-query-principal]
+  application           = axual_application.tf-query-connector.id
+  topic                 = axual_topic.tf-query-topic.id
+  environment           = axual_environment.tf-query-env.id
+  access_type           = "PRODUCER"
+  topic_config          = axual_topic_config.tf-query-topic-config.id
+  application_principal = axual_application_principal.tf-query-principal.id
 }
 
 resource "axual_application_access_grant_approval" "tf-query-producer-approval" {
@@ -72,7 +73,7 @@ resource "axual_application_deployment" "tf-query-deployment" {
     "tasks.max"            = "1",
     "errors.tolerance"     = "none"
   }
-  depends_on = [axual_application_access_grant_approval.tf-query-producer-approval]
+  access_grants = [axual_application_access_grant_approval.tf-query-producer-approval.application_access_grant]
 }
 
 resource "axual_application" "tf-query-custom" {
@@ -92,11 +93,12 @@ resource "axual_application_credential" "tf-query-credential" {
 }
 
 resource "axual_application_access_grant" "tf-query-consumer-grant" {
-  application = axual_application.tf-query-custom.id
-  topic       = axual_topic.tf-query-topic.id
-  environment = axual_environment.tf-query-env.id
-  access_type = "CONSUMER"
-  depends_on  = [axual_topic_config.tf-query-topic-config, axual_application_credential.tf-query-credential]
+  application            = axual_application.tf-query-custom.id
+  topic                  = axual_topic.tf-query-topic.id
+  environment            = axual_environment.tf-query-env.id
+  access_type            = "CONSUMER"
+  topic_config           = axual_topic_config.tf-query-topic-config.id
+  application_credential = axual_application_credential.tf-query-credential.id
 }
 
 resource "axual_application_access_grant_rejection" "tf-query-consumer-rejection" {

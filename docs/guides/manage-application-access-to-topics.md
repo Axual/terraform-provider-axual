@@ -66,7 +66,8 @@ resource "axual_application_access_grant" "log_scraper_reads_logs" {
   topic       = data.axual_topic.logs.id
   environment = data.axual_environment.dev.id
   access_type = "CONSUMER"
-  depends_on  = [axual_application_principal.log_scraper_dev]
+  # Terraform creates the principal first, and revokes the grant before it deletes the principal.
+  application_principal = axual_application_principal.log_scraper_dev.id
 }
 
 output "logs_access" {
@@ -138,7 +139,7 @@ resource "axual_application_access_grant_decision" "log_scraper_reads_logs" {
   access_type = "CONSUMER"
   decision    = "APPROVED" # or "DENIED" with a reason
   # On destroy, the decision revokes its grant before the topic config is deleted.
-  depends_on = [axual_topic_config.logs_dev]
+  topic_config = axual_topic_config.logs_dev.id
 }
 ```
 

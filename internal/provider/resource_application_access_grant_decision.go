@@ -52,6 +52,7 @@ type grantDecisionData struct {
 	CurrentStatus   types.String `tfsdk:"current_status"`
 	ClosedOutside   types.Bool   `tfsdk:"closed_outside_terraform"`
 	ApplicationUid  types.String `tfsdk:"application_uid"`
+	TopicConfig     types.String `tfsdk:"topic_config"`
 }
 
 type grantDecisionIdentity struct {
@@ -196,6 +197,8 @@ func (r *grantDecisionResource) Schema(_ context.Context, _ resource.SchemaReque
 				MarkdownDescription: "The grant's status: `Pending`, `Approved`, `Rejected`, `Revoked`, `Cancelled`, or `Not found` when there is no request that this user can see.",
 				Computed:            true,
 			},
+			"topic_config": linkAttribute("The `axual_topic_config.<name>.id` of the grant's topic and environment. " +
+				"Terraform then removes the decision (which revokes the grant) before the topic config. Must be the config of the same topic and environment."),
 		},
 	}
 }
@@ -826,6 +829,7 @@ func (r *grantDecisionResource) Create(ctx context.Context, req resource.CreateR
 		return
 	}
 	byGrant := configSetsGrantID(ctx, req.Config, &resp.Diagnostics)
+	r.checkLinks(plan, grantDecisionData{}, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -837,10 +841,32 @@ func (r *grantDecisionResource) Update(ctx context.Context, req resource.UpdateR
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	byGrant := configSetsGrantID(ctx, req.Config, &resp.Diagnostics)
+	r.checkLinks(plan, state, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 	r.apply(ctx, plan, state, false, byGrant, readDecisionPrivate(ctx, req.Private), &resp.State, resp.Private, resp.Identity, &resp.Diagnostics)
+}
+
+// checkLinks checks a new or changed topic_config. With only grant_id, the topic and environment come
+// from the grant; when it can't be read, the apply reports that.
+func (r *grantDecisionResource) checkLinks(plan, state grantDecisionData, diags *diag.Diagnostics) {
+	id, ok := linkToCheck(plan.TopicConfig, state.TopicConfig)
+	if !ok {
+		return
+	}
+	topic, env := plan.Topic.ValueString(), plan.Environment.ValueString()
+	if !known(plan.Topic) || !known(plan.Environment) {
+		if !known(plan.GrantId) {
+			return
+		}
+		g, err := r.provider.client.GetGrantView(plan.GrantId.ValueString())
+		if err != nil {
+			return
+		}
+		topic, env = g.TopicUid, g.EnvironmentUid
+	}
+	checkTopicConfigLink(r.provider, path.Root("topic_config"), id, topic, env, diags)
 }
 
 // configSetsGrantID: the configuration sets grant_id (single repository).
@@ -852,7 +878,7 @@ func configSetsGrantID(ctx context.Context, config tfsdk.Config, diags *diag.Dia
 
 // apply looks the grant up again, checks that it is still what the plan was made from, runs the
 // action the rules ask for, and stores the result. byGrant is the grant_id form: there a new APPROVED
-// decision gates what depends on it (depends_on), so its create fails when the grant can't be approved.
+// decision gates what references its grant_id (access_grants), so its create fails when the grant can't be approved.
 // Only the create: later the decision warns, as Terraform doesn't call the provider when the plan has
 // no change, and the resources that depend on it exist by then.
 func (r *grantDecisionResource) apply(ctx context.Context, plan, state grantDecisionData, create, byGrant bool, p grantDecisionPrivate,
@@ -951,7 +977,7 @@ func (r *grantDecisionResource) apply(ctx context.Context, plan, state grantDeci
 	if create && byGrant && o.Warning == warnApproveNotOffered {
 		diags.AddError(fmt.Sprintf("%s: the platform doesn't offer approve to this user", r.label(plan, g)),
 			"The grant is Pending and has no \"approve\" link for the signed-in user, so it isn't approved. With grant_id the decision fails, "+
-				"so resources that depend on it (depends_on) aren't created or changed. Possible reasons: the user doesn't own the topic, "+
+				"so resources that reference its grant_id (access_grants) or depend on it aren't created or changed. Possible reasons: the user doesn't own the topic, "+
 				"or self-approval is disabled on the instance and this user made the request. Approve it in the UI as another topic owner, "+
 				"or apply with a user that may approve, then apply again.")
 		return
@@ -959,7 +985,7 @@ func (r *grantDecisionResource) apply(ctx context.Context, plan, state grantDeci
 	if create && byGrant && o.Warning == warnClosed {
 		diags.AddError(fmt.Sprintf("%s is %s", r.label(plan, g), status),
 			fmt.Sprintf("The grant is %s, so decision = \"APPROVED\" can't approve it now. With grant_id the decision fails, "+
-				"so resources that depend on it (depends_on) aren't created. Ask for access again (request_again on the grant), then apply again.", status))
+				"so resources that reference its grant_id (access_grants) or depend on it aren't created. Ask for access again (request_again on the grant), then apply again.", status))
 		return
 	}
 	planned := plan.CurrentStatus

@@ -21,13 +21,15 @@ Use it in the topic team's repository. The application team requests access with
 
 That's the whole rule. It looks only at the grant's status, never at who closed it, so nothing the application team does can get around a `DENIED`. A request made again is handled like a first request.
 
-The provider approves only when the platform offers approve to the signed-in user. Without it (for example when self-approval is disabled and this user made the request), the plan warns and plans no change; approve in the UI as another topic owner. With `grant_id`, creating the decision then fails, as it does on a Rejected or Revoked grant, so resources that depend on it (`depends_on`) aren't created before the grant is approved. Later, when the decision exists, it only warns. Reject and revoke are always tried.
+The provider approves only when the platform offers approve to the signed-in user. Without it (for example when self-approval is disabled and this user made the request), the plan warns and plans no change; approve in the UI as another topic owner. With `grant_id`, creating the decision then fails, as it does on a Rejected or Revoked grant, so resources that reference its `grant_id` (for example `access_grants` of a deployment) aren't created before the grant is approved. Later, when the decision exists, it only warns. Reject and revoke are always tried.
 
 An action on an existing block shows in the plan as an in-place change of `current_status`, for example `current_status = "Pending" -> "Approved"`. A new block shows `(known after apply)` and a warning that names the action. Every approval names the application's owner group, so you can check that a decision by name approves the team you mean.
 
 The apply checks the grant again before it acts. If it already reached the planned status (for example the application team revoked it itself before a planned revoke), the apply does nothing and succeeds with a warning. If it changed in another way since the plan, the apply fails with "The grant changed between plan and apply" and changes nothing; run plan again.
 
 The decision finds its grant by `grant_id` first, then by application UID, then by name, so a renamed application keeps its decision; the plan warns until `application` is updated. A decision for an application name that doesn't exist warns "No application named … found (yet)".
+
+When the grant is in the same configuration, set `grant_id = axual_application_access_grant.<name>.id`. A decision by name next to its grant can run before the grant exists: the apply succeeds, but the grant stays `Pending` until the next apply. Reference `axual_application_access_grant_decision.<name>.grant_id` in the `access_grants` of a deployment or deployment state, so the deployment starts after the approval.
 
 ## Required Roles
 - STREAM_ADMIN or be part of the Team that owns the Topic
@@ -49,6 +51,7 @@ The decision finds its grant by `grant_id` first, then by application UID, then 
 - `reason` (String) Required when `decision = "DENIED"`. Sent only with a reject or revoke, including the revoke when the block is removed; the application team reads it as `decision_reason`. Under `APPROVED` it isn't sent (an approval has no comment).
 - `revoke_on_destroy` (Boolean) Default `true`: removing the block revokes an `Approved` grant, like removing an approval did. `false`: removing the block only stops managing the decision, and the grant stays as it is. To stop managing a decision without revoking, set `false` and apply before removing it; for a whole resource block, a `removed` block with `lifecycle { destroy = false }` (Terraform 1.7 or later) works too.
 - `topic` (String) Topic UID. See `application`.
+- `topic_config` (String) The `axual_topic_config.<name>.id` of the grant's topic and environment. Terraform then removes the decision (which revokes the grant) before the topic config. Must be the config of the same topic and environment. Not sent to the platform and not read back, so it is null after an import.
 
 ### Read-Only
 
@@ -69,7 +72,7 @@ resource "axual_application_access_grant_decision" "log_scraper_reads_logs" {
   access_type = "CONSUMER"
   decision    = "APPROVED" # or "DENIED" with a reason
   # On destroy, the decision revokes its grant before the topic config is deleted.
-  depends_on = [axual_topic_config.logs_dev]
+  topic_config = axual_topic_config.logs_dev.id
 }
 ```
 
@@ -88,14 +91,14 @@ locals {
 }
 
 resource "axual_application_access_grant_decision" "logs_dev_consumers" {
-  for_each    = local.logs_dev_consumers
-  application = try(each.value.application, each.key)
-  topic       = axual_topic.logs.id
-  environment = data.axual_environment.dev.id
-  access_type = "CONSUMER"
-  decision    = each.value.decision
-  reason      = try(each.value.reason, null)
-  depends_on  = [axual_topic_config.logs_dev]
+  for_each     = local.logs_dev_consumers
+  application  = try(each.value.application, each.key)
+  topic        = axual_topic.logs.id
+  environment  = data.axual_environment.dev.id
+  access_type  = "CONSUMER"
+  decision     = each.value.decision
+  reason       = try(each.value.reason, null)
+  topic_config = axual_topic_config.logs_dev.id
 }
 ```
 
@@ -157,7 +160,7 @@ To cut access now:
 
 - Removing the block revokes an `Approved` grant, with the reason "Decision removed from Terraform" (plus `reason` when set); the plan warns. With `revoke_on_destroy = false` it makes no API call: the grant stays as it is, and the plan warns that it stays `Approved`. `terraform state rm '<address>'` also leaves the grant as it is; in a PR, a `removed` block with `lifecycle { destroy = false }` does the same for a whole resource block (it can't name one `for_each` key).
 - To rename a `for_each` key or move the block (for example into a module), add a `moved` block. Without it the plan fails: the old block would revoke the grant that the new one approves. When both blocks are already in the state (the new one was added in an earlier apply), `moved` can't help: drop the old one with `terraform state rm`.
-- `terraform apply -replace` on a decision revokes its grant too, and the plan doesn't show it. Don't use `-replace` on a decision, unless the same apply also replaces its grant and the decision depends on it (`depends_on`): then the new decision approves the new request. See "Changing `short_name`" in [`axual_application`](application.md).
+- `terraform apply -replace` on a decision revokes its grant too, and the plan doesn't show it. Don't use `-replace` on a decision, unless the same apply also replaces its grant and the decision references it (`grant_id`): then the new decision approves the new request. See "Changing `short_name`" in [`axual_application`](application.md).
 - `terraform destroy -target` on one of two blocks for the same grant revokes it: Terraform plans only that block, so the provider doesn't see the other one. Use `terraform state rm` to drop a duplicate.
 - Changing `application` from a name to a UID (or the reverse) is an in-place update without an action.
 - Changing `application`, `topic`, `environment`, `access_type` or `grant_id` to another grant replaces the block, which revokes the old grant (with `revoke_on_destroy = false` it stays `Approved`, and the plan warns). When the old grant no longer exists, it is an in-place update.

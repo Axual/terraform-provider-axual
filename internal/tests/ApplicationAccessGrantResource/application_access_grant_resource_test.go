@@ -2,11 +2,14 @@ package ApplicationAccessGrantResource
 
 import (
 	"fmt"
+	"regexp"
+	"strings"
 	"testing"
 
 	. "axual.com/terraform-provider-axual/internal/tests"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 )
 
@@ -57,9 +60,10 @@ func TestApplicationAccessGrant_AutoEnvironment(t *testing.T) {
 			// No refresh step needed here because in Auto environment, the grant is
 			// already "Approved" when created - there's no state sync issue like in Stream Owner env
 			{
-				ResourceName:      "axual_application_access_grant.tf-test-application-access-grant",
-				ImportState:       true,
-				ImportStateVerify: true,
+				ResourceName:            "axual_application_access_grant.tf-test-application-access-grant",
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"topic_config", "application_principal"}, // links are not read back
 			},
 			// Step 3: Cleanup
 			// Destroy order: approval.Delete() revokes grant, then grant.Delete() cancels it
@@ -151,9 +155,10 @@ func TestApplicationAccessGrant_TopicOwnerApproval(t *testing.T) {
 			//   3. Import using ID - calls Read() - fetches status="Approved"
 			//   4. Compare: "Approved" == "Approved" ✓
 			{
-				ResourceName:      "axual_application_access_grant.tf-test-application-access-grant",
-				ImportState:       true,
-				ImportStateVerify: true,
+				ResourceName:            "axual_application_access_grant.tf-test-application-access-grant",
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"topic_config", "application_principal"}, // links are not read back
 			},
 			// Step 4: Cleanup
 			{
@@ -222,6 +227,7 @@ func TestApplicationAccessGrant_TopicOwnerRejection(t *testing.T) {
 // This demonstrates that the state sync issue only occurs when approval/rejection
 // resources modify the grant's status after creation.
 func TestApplicationAccessGrant_PendingImport(t *testing.T) {
+	const grant = "axual_application_access_grant.tf-test-application-access-grant"
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: GetProviderConfig(t).ProtoV6ProviderFactories,
 		ExternalProviders:        GetProviderConfig(t).ExternalProviders,
@@ -244,12 +250,34 @@ func TestApplicationAccessGrant_PendingImport(t *testing.T) {
 					resource.TestCheckResourceAttr("axual_environment.tf-test-env", "authorization_issuer", "Stream owner"),
 				),
 			},
+			// A link to a principal that does not exist fails at apply and changes nothing.
+			{
+				Config: pendingWithLink(`application_principal = axual_application_principal.tf-test-app-principal.id`,
+					`application_principal = "00000000000000000000000000000000"`),
+				ExpectError: regexp.MustCompile(`(?i)application principal`),
+			},
+			// Removing a link is an in-place update that sends nothing to the platform.
+			{
+				Config: pendingWithLink(`topic_config          = axual_topic_config.tf-test-topic-config.id`, ``),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(grant, plancheck.ResourceActionUpdate)},
+				},
+				Check: resource.TestCheckResourceAttr(grant, "status", "Pending"),
+			},
+			{
+				Config: GetProvider() + GetFile("axual_application_access_grant_pending.tf"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(grant, plancheck.ResourceActionUpdate)},
+				},
+				Check: resource.TestCheckResourceAttrPair(grant, "topic_config", "axual_topic_config.tf-test-topic-config", "id"),
+			},
 			// Step 2: Import - works without refresh step or ImportStateVerifyIgnore
 			// because status is "Pending" in both state and API (no drift)
 			{
-				ResourceName:      "axual_application_access_grant.tf-test-application-access-grant",
-				ImportState:       true,
-				ImportStateVerify: true,
+				ResourceName:            "axual_application_access_grant.tf-test-application-access-grant",
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"topic_config", "application_principal"}, // links are not read back
 			},
 			// Step 3: Cleanup
 			// Pending grants can be cancelled directly (no revoke needed)
@@ -529,9 +557,10 @@ func TestApplicationAccessGrant_ProducerAccess(t *testing.T) {
 			},
 			// Step 2: Import - no refresh needed (Auto env = no state sync issue)
 			{
-				ResourceName:      "axual_application_access_grant.tf-test-application-access-grant",
-				ImportState:       true,
-				ImportStateVerify: true,
+				ResourceName:            "axual_application_access_grant.tf-test-application-access-grant",
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"topic_config", "application_principal"}, // links are not read back
 			},
 			// Step 3: Cleanup (approval.Delete() revokes, then grant.Delete() cancels)
 			{
@@ -540,4 +569,13 @@ func TestApplicationAccessGrant_ProducerAccess(t *testing.T) {
 			},
 		},
 	})
+}
+
+// pendingWithLink returns the pending grant config with one link line replaced.
+func pendingWithLink(old, replacement string) string {
+	config := GetFile("axual_application_access_grant_pending.tf")
+	if !strings.Contains(config, old) {
+		panic("link line not found: " + old)
+	}
+	return GetProvider() + strings.Replace(config, old, replacement, 1)
 }

@@ -90,10 +90,11 @@ AC supports both ways to start a connector.
 This is the original flow, and existing configurations keep working without a change.
 
 1. `axual_application_principal`, with `active = true`.
-2. `axual_application_access_grant`, with `depends_on` on the topic config and the principal, and
+2. `axual_application_access_grant`, with `topic_config` and `application_principal`, and
    `axual_application_access_grant_decision` with `decision = "APPROVED"`.
-3. `axual_application_deployment`, with `depends_on` on the decision. Creating it starts the
-   connector. The provider checks first that an active principal and an approved grant exist.
+3. `axual_application_deployment`, with `access_grants = [axual_application_access_grant_decision.<name>.grant_id]`.
+   Creating it starts the connector. The provider checks first that each grant in `access_grants`
+   is Approved, and that an active principal and an approved grant exist.
    When the new decision can't approve the grant (the platform doesn't offer approve to the signed-in
    user, for example with self-approval disabled, or the grant is Rejected), the apply fails before
    the deployment is created.
@@ -108,11 +109,12 @@ resource "axual_application_principal" "example" {
 }
 
 resource "axual_application_access_grant" "example" {
-  application = axual_application.example.id
-  topic       = axual_topic.example.id
-  environment = axual_environment.example.id
-  access_type = "CONSUMER"
-  depends_on  = [axual_topic_config.example, axual_application_principal.example]
+  application           = axual_application.example.id
+  topic                 = axual_topic.example.id
+  environment           = axual_environment.example.id
+  access_type           = "CONSUMER"
+  topic_config          = axual_topic_config.example.id
+  application_principal = axual_application_principal.example.id
 }
 
 resource "axual_application_access_grant_decision" "example" {
@@ -131,7 +133,7 @@ resource "axual_application_deployment" "example" {
     "value.converter" = "org.apache.kafka.connect.storage.StringConverter",
     "tasks.max"       = "1",
   }
-  depends_on = [axual_application_access_grant_decision.example]
+  access_grants = [axual_application_access_grant_decision.example.grant_id]
 }
 ```
 
@@ -141,10 +143,10 @@ resource "axual_application_deployment" "example" {
 ### AC+TLS with a deployment state
 
 1. `axual_application_deployment` with `autostart = false`. It needs no principal or grant yet.
-2. `axual_application_principal`, with `depends_on` on the deployment.
-3. `axual_application_access_grant`, with `depends_on` on the topic config and the principal, and
+2. `axual_application_principal`, with `application_deployment`.
+3. `axual_application_access_grant`, with `topic_config` and `application_principal`, and
    `axual_application_access_grant_decision` with `decision = "APPROVED"`.
-4. `axual_application_deployment_state`, with `depends_on` on the decision and the principal.
+4. `axual_application_deployment_state`, with `access_grants = [axual_application_access_grant_decision.<name>.grant_id]`.
 
 ```hcl
 resource "axual_application_deployment" "example" {
@@ -161,20 +163,21 @@ resource "axual_application_deployment" "example" {
 }
 
 resource "axual_application_principal" "example" {
-  environment = axual_environment.example.id
-  application = axual_application.example.id
-  principal   = file("certs/connector-cert.pem")        # the connector's certificate (chain), PEM
-  private_key = file("certs/connector-private-key.key") # the connector's private key, PEM
-  active      = true
-  depends_on  = [axual_application_deployment.example]
+  environment            = axual_environment.example.id
+  application            = axual_application.example.id
+  principal              = file("certs/connector-cert.pem")        # the connector's certificate (chain), PEM
+  private_key            = file("certs/connector-private-key.key") # the connector's private key, PEM
+  active                 = true
+  application_deployment = axual_application_deployment.example.id
 }
 
 resource "axual_application_access_grant" "example" {
-  application = axual_application.example.id
-  topic       = axual_topic.example.id
-  environment = axual_environment.example.id
-  access_type = "CONSUMER"
-  depends_on  = [axual_topic_config.example, axual_application_principal.example]
+  application           = axual_application.example.id
+  topic                 = axual_topic.example.id
+  environment           = axual_environment.example.id
+  access_type           = "CONSUMER"
+  topic_config          = axual_topic_config.example.id
+  application_principal = axual_application_principal.example.id
 }
 
 resource "axual_application_access_grant_decision" "example" {
@@ -185,7 +188,7 @@ resource "axual_application_access_grant_decision" "example" {
 resource "axual_application_deployment_state" "example" {
   application_deployment = axual_application_deployment.example.id
   state                  = "RUNNING"
-  depends_on             = [axual_application_access_grant_decision.example, axual_application_principal.example]
+  access_grants          = [axual_application_access_grant_decision.example.grant_id]
 }
 ```
 
@@ -209,11 +212,10 @@ data source, or register it in the same configuration with the
 The steps are the same for both:
 
 1. `axual_application_deployment` with `target_id`, `target_version` and `autostart = false`.
-2. The principal (MTLS) or the credential (SASL_SCRAM), with `depends_on` on the deployment.
-3. `axual_application_access_grant`, with `depends_on` on the topic config and the principal or
-   credential, and `axual_application_access_grant_decision` with `decision = "APPROVED"`.
-4. `axual_application_deployment_state`, with `depends_on` on the decision and the principal or
-   credential.
+2. The principal (MTLS) or the credential (SASL_SCRAM), with `application_deployment`.
+3. `axual_application_access_grant`, with `topic_config` and `application_principal` or
+   `application_credential`, and `axual_application_access_grant_decision` with `decision = "APPROVED"`.
+4. `axual_application_deployment_state`, with `access_grants = [axual_application_access_grant_decision.<name>.grant_id]`.
 
 ### KC+TLS
 
@@ -240,20 +242,21 @@ resource "axual_application_deployment" "example" {
 }
 
 resource "axual_application_principal" "example" {
-  environment = axual_environment.example.id
-  application = axual_application.example.id
-  principal   = file("certs/connector-cert.pem")        # the connector's certificate (chain), PEM
-  private_key = file("certs/connector-private-key.key") # the connector's private key, PEM
-  active      = true
-  depends_on  = [axual_application_deployment.example]
+  environment            = axual_environment.example.id
+  application            = axual_application.example.id
+  principal              = file("certs/connector-cert.pem")        # the connector's certificate (chain), PEM
+  private_key            = file("certs/connector-private-key.key") # the connector's private key, PEM
+  active                 = true
+  application_deployment = axual_application_deployment.example.id
 }
 
 resource "axual_application_access_grant" "example" {
-  application = axual_application.example.id
-  topic       = axual_topic.example.id
-  environment = axual_environment.example.id
-  access_type = "CONSUMER"
-  depends_on  = [axual_topic_config.example, axual_application_principal.example]
+  application           = axual_application.example.id
+  topic                 = axual_topic.example.id
+  environment           = axual_environment.example.id
+  access_type           = "CONSUMER"
+  topic_config          = axual_topic_config.example.id
+  application_principal = axual_application_principal.example.id
 }
 
 resource "axual_application_access_grant_decision" "example" {
@@ -264,7 +267,7 @@ resource "axual_application_access_grant_decision" "example" {
 resource "axual_application_deployment_state" "example" {
   application_deployment = axual_application_deployment.example.id
   state                  = "RUNNING"
-  depends_on             = [axual_application_access_grant_decision.example, axual_application_principal.example]
+  access_grants          = [axual_application_access_grant_decision.example.grant_id]
 }
 ```
 
@@ -293,18 +296,19 @@ resource "axual_application_deployment" "example" {
 }
 
 resource "axual_application_credential" "example" {
-  environment = axual_environment.example.id
-  application = axual_application.example.id
-  target      = "KAFKA"
-  depends_on  = [axual_application_deployment.example]
+  environment            = axual_environment.example.id
+  application            = axual_application.example.id
+  target                 = "KAFKA"
+  application_deployment = axual_application_deployment.example.id
 }
 
 resource "axual_application_access_grant" "example" {
-  application = axual_application.example.id
-  topic       = axual_topic.example.id
-  environment = axual_environment.example.id
-  access_type = "CONSUMER"
-  depends_on  = [axual_topic_config.example, axual_application_credential.example]
+  application            = axual_application.example.id
+  topic                  = axual_topic.example.id
+  environment            = axual_environment.example.id
+  access_type            = "CONSUMER"
+  topic_config           = axual_topic_config.example.id
+  application_credential = axual_application_credential.example.id
 }
 
 resource "axual_application_access_grant_decision" "example" {
@@ -315,7 +319,7 @@ resource "axual_application_access_grant_decision" "example" {
 resource "axual_application_deployment_state" "example" {
   application_deployment = axual_application_deployment.example.id
   state                  = "RUNNING"
-  depends_on             = [axual_application_access_grant_decision.example, axual_application_credential.example]
+  access_grants          = [axual_application_access_grant_decision.example.grant_id]
 }
 ```
 
@@ -335,20 +339,39 @@ These points apply to AC+TLS with a deployment state, KC+TLS and KC+SASL.
   If it was stopped outside Terraform, or it failed, the next plan shows a change back to the wanted
   `state`, and the next apply fixes it.
 
-## The `depends_on` entries also set the destroy order
+## The link attributes set the order
+
+`topic_config`, `application_principal`, `application_credential`, `application_deployment` and
+`access_grants` only tell Terraform the order. They are not sent to the platform and not read back,
+so they are empty after an import. The provider checks at apply that each link points at a resource
+of the same application, topic and environment, and stops with an error on that attribute when it
+does not.
 
 A destroy runs in the opposite order. With a deployment state, it stops the connector, then revokes
 the grant, then deletes the principal or credential, and deletes the deployment last. With
 `autostart = true`, the deployment is deleted first (this stops the connector), then the grant is
-revoked and the principal is deleted. Keep these entries:
+revoked and the principal is deleted.
 
-- The grant `depends_on` the principal or credential. Platform Manager refuses to delete the last
-  principal while a grant is still approved.
-- The deployment state `depends_on` the approval and the principal or credential, so the connector
-  is stopped before its access is removed.
-- The topic `depends_on` the environment, as in the example files. A topic has no reference to its
-  environment, so without it Terraform deletes both at the same time, and the two deletes can fail
-  on the same access grant.
+- `application_principal` or `application_credential` on the grant: Platform Manager refuses a grant
+  before the application has a principal or credential, and refuses to delete the last principal
+  while a grant is still approved.
+- `topic_config` on the grant: Platform Manager refuses to delete a topic config while a grant uses
+  it.
+- `access_grants` on the deployment or deployment state: the connector starts after its grants are
+  Approved, and is stopped before its access is removed. Use
+  `axual_application_access_grant_decision.<name>.grant_id`, not `axual_application_access_grant.<name>.id`:
+  only the decision's `grant_id` waits for the approval. The apply stops before the start when a grant
+  is not Approved.
+- `application_deployment` on the principal or credential: Platform Manager can only set up the
+  credential of a Kafka Connect cluster after the deployment exists.
+
+Don't set `access_grants` on a deployment and also `application_deployment` on a principal or
+credential of that same deployment: this is a cycle, and Terraform refuses the plan. With
+`autostart = false`, put `access_grants` on the deployment state instead.
+
+Configurations that use `depends_on` keep working. To move to the links, replace each `depends_on`
+with the link shown above. The first apply then shows an in-place update of the link that changes
+nothing on the platform.
 
 ## Moving an AC+TLS connector to a deployment state
 
@@ -357,6 +380,7 @@ revoked and the principal is deleted. Keep these entries:
 2. Add an `axual_application_deployment_state` for the deployment with `state = "RUNNING"`.
    Creating it for a connector that is already running sends nothing to the platform. You can also
    import it: `terraform import axual_application_deployment_state.<LOCAL NAME> <APPLICATION DEPLOYMENT UID>`.
-3. Change the `depends_on` entries to the deployment-state order shown above.
+3. Move `access_grants` from the deployment to the deployment state, and add
+   `application_deployment` to the principal, as shown above.
 
 To read more about Connector applications on the Axual Platform: https://docs.axual.io/connect/Axual-Connect/getting-started/index-developer.html

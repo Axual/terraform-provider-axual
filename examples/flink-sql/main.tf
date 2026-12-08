@@ -150,10 +150,8 @@ resource "axual_application_access_grant" "consume_avro_in" {
   environment = axual_environment.example.id
   access_type = "CONSUMER"
 
-  depends_on = [
-    axual_application_credential.example,
-    axual_topic_config.avro_in,
-  ]
+  application_credential = axual_application_credential.example.id
+  topic_config           = axual_topic_config.avro_in.id
 }
 
 resource "axual_application_access_grant_decision" "consume_avro_in" {
@@ -167,10 +165,8 @@ resource "axual_application_access_grant" "produce_string_out" {
   environment = axual_environment.example.id
   access_type = "PRODUCER"
 
-  depends_on = [
-    axual_application_credential.example,
-    axual_topic_config.string_out,
-  ]
+  application_credential = axual_application_credential.example.id
+  topic_config           = axual_topic_config.string_out.id
 }
 
 resource "axual_application_access_grant_decision" "produce_string_out" {
@@ -193,8 +189,8 @@ resource "axual_application_deployment" "example" {
     SELECT `key`, payload FROM tf_flink_avro_in;
   SQL
 
-  depends_on = [
-    axual_application_access_grant_decision.consume_avro_in,
-    axual_application_access_grant_decision.produce_string_out,
+  access_grants = [
+    axual_application_access_grant_decision.consume_avro_in.grant_id,
+    axual_application_access_grant_decision.produce_string_out.grant_id,
   ]
 }

@@ -10,8 +10,8 @@ resource "axual_application_deployment" "flink_axual_application_deployment" {
     SELECT `key`, `value` FROM flink_test_topic;
   SQL
 
-  depends_on = [
-    axual_application_access_grant_decision.tf-test-flink-application-access-grant-approval,
-    axual_application_access_grant_decision.tf-test-flink-application-access-grant-approval-out,
+  access_grants = [
+    axual_application_access_grant_decision.tf-test-flink-application-access-grant-approval.grant_id,
+    axual_application_access_grant_decision.tf-test-flink-application-access-grant-approval-out.grant_id,
   ]
 }

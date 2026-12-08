@@ -32,9 +32,7 @@ resource "axual_application_access_grant" "dash_consume_from_logs_in_dev" {
   topic = data.axual_topic.topic-logs.id
   environment = data.axual_environment.environment-author-team.id
   access_type = "CONSUMER"
-  depends_on = [
-    axual_application_principal.log_scraper_in_dev_principal,
-  ]
+  application_principal = axual_application_principal.log_scraper_in_dev_principal.id
 }
 
 # The topic team's answer. The plan shows a new status under "Changes to Outputs".

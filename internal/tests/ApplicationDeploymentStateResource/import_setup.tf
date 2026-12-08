@@ -36,10 +36,10 @@ resource "axual_application_deployment" "imp" {
 }
 
 resource "axual_application_principal" "imp" {
-  environment = axual_environment.imp.id
-  application = axual_application.imp.id
-  principal   = file("{{CERTS}}/connector-cert.crt")
-  private_key = file("{{CERTS}}/connector-cert.key")
-  active      = true
-  depends_on  = [axual_application_deployment.imp]
+  environment            = axual_environment.imp.id
+  application            = axual_application.imp.id
+  principal              = file("{{CERTS}}/connector-cert.crt")
+  private_key            = file("{{CERTS}}/connector-cert.key")
+  active                 = true
+  application_deployment = axual_application_deployment.imp.id
 }

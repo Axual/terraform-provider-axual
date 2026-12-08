@@ -551,7 +551,7 @@ func (r *topicConfigResource) Delete(ctx context.Context, req resource.DeleteReq
 		return ignoreGone(r.provider.client.DeleteTopicConfig(data.Id.ValueString()))
 	})
 	if err != nil {
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to delete topic config after retries, got error: %s", err))
+		resp.Diagnostics.AddError("Client Error", withOrderingHint(fmt.Sprintf("Unable to delete topic config after retries, got error: %s", err)))
 		return
 	}
 }

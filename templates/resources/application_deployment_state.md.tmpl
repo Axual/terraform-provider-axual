@@ -24,7 +24,16 @@
   principal afterwards (it refuses to delete an active principal of a deployment that is only
   stopped). Platform Manager 16.0.0 and older do not offer RESET for a `Failed` connector: destroy
   then warns, and deleting the principal can fail. Restart the connector first.
-- Make it depend on the access grant approval and on the principal or credential. See the
+- Set `access_grants = [axual_application_access_grant_decision.<name>.grant_id]`. Terraform then
+  starts the deployment after the approval, and stops it before it revokes the grant. Before a
+  start, the provider checks that each grant is a grant of the deployment's application and
+  environment and is Approved; when one is not, the apply stops with an error that names the grant
+  and its status, and nothing is started. Use the decision's `grant_id`, not
+  `axual_application_access_grant.<name>.id`: only the decision's `grant_id` waits for the approval.
+  `access_grants` is not sent to the platform and not read back, so it is empty after an import; a
+  change of it is an in-place update that sends nothing. A configuration that uses `depends_on`
+  keeps working; replace it with `access_grants`, and the first apply shows an in-place update that
+  changes nothing on the platform. See the
   [Connector Application guide](../guides/connector-application.md) for the complete order.
 
 ## Platform Manager version
@@ -55,18 +64,19 @@ resource "axual_application_deployment" "connector" {
 }
 
 resource "axual_application_credential" "connector" {
-  application = axual_application.connector.id
-  environment = axual_environment.example.id
-  target      = "KAFKA"
-  depends_on  = [axual_application_deployment.connector]
+  application            = axual_application.connector.id
+  environment            = axual_environment.example.id
+  target                 = "KAFKA"
+  application_deployment = axual_application_deployment.connector.id
 }
 
 resource "axual_application_access_grant" "connector" {
-  application = axual_application.connector.id
-  topic       = axual_topic.example.id
-  environment = axual_environment.example.id
-  access_type = "CONSUMER"
-  depends_on  = [axual_topic_config.example, axual_application_credential.connector]
+  application            = axual_application.connector.id
+  topic                  = axual_topic.example.id
+  environment            = axual_environment.example.id
+  access_type            = "CONSUMER"
+  topic_config           = axual_topic_config.example.id
+  application_credential = axual_application_credential.connector.id
 }
 
 resource "axual_application_access_grant_decision" "connector" {
@@ -77,10 +87,7 @@ resource "axual_application_access_grant_decision" "connector" {
 resource "axual_application_deployment_state" "connector" {
   application_deployment = axual_application_deployment.connector.id
   state                  = "RUNNING"
-  depends_on = [
-    axual_application_access_grant_decision.connector,
-    axual_application_credential.connector,
-  ]
+  access_grants          = [axual_application_access_grant_decision.connector.grant_id]
 }
 ```
 

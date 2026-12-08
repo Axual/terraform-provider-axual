@@ -188,10 +188,8 @@ resource "axual_application_access_grant" "my-app-consume-events" {
   topic       = axual_topic.events.id
   environment = axual_environment.development.id
   access_type = "CONSUMER"
-  depends_on  = [
-    axual_application_principal.my-app-principal,
-    axual_topic_config.events-dev
-  ]
+  application_principal = axual_application_principal.my-app-principal.id
+  topic_config          = axual_topic_config.events-dev.id
 }
 
 # Approve the access grant
