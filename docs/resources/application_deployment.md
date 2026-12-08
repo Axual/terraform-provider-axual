@@ -35,7 +35,7 @@ Activation options:
 
 KSML deployments are unaffected - they allow one authentication (`axual_application_credential` or `axual_application_principal`) and do not require an active principal.
 
-A **Connector** deployment whose `target_id` names a registered Kafka Connect cluster (see [`axual_connect_cluster`](../data-sources/connect_cluster.md)) only works with `autostart = false`. On an `MTLS` cluster it uses an `axual_application_principal`, and Platform Manager writes the principal's private key to the Connect cluster's Vault only when the deployment and its target already exist. On a `SASL_SCRAM` cluster it uses an `axual_application_credential`, which Platform Manager creates only for a deployment whose target is already stored. So create the deployment with `autostart = false`, give the principal or credential `depends_on = [axual_application_deployment...]`, and start it with an `axual_application_deployment_state`. With `autostart = true` the provider refuses it with `Kafka Connect cluster needs autostart = false`: in `terraform plan` when the application already exists, otherwise in `terraform apply`, before anything is created.
+A **Connector** deployment whose `target_id` names a registered Kafka Connect cluster (see [`axual_connect_cluster`](../data-sources/connect_cluster.md)) only works with `autostart = false`. On an `MTLS` cluster it uses an `axual_application_principal`, and Platform Manager writes the principal's private key to the Connect cluster's Vault only when the deployment and its target already exist. On a `SASL_SCRAM` cluster it uses an `axual_application_credential`, which Platform Manager creates only for a deployment whose target is already stored. So create the deployment with `autostart = false`, give the principal or credential `application_deployment = axual_application_deployment.<name>.id`, and start it with an `axual_application_deployment_state`. With `autostart = true` the provider refuses it with `Kafka Connect cluster needs autostart = false`: in `terraform plan` when the application already exists, otherwise in `terraform apply`, before anything is created.
 
 ### Prerequisites: FLINK_SQL
 
@@ -72,9 +72,12 @@ A `FLINK_SQL` deployment needs all of the following before it can be created. Du
 2. Run `terraform apply`. Platform Manager stores the value in the Vault, and the key leaves `configs` in the state.
 3. Rotate the secret. Older state snapshots, such as earlier versions in a versioned remote backend, still hold the plain value.
 
-### Design Decision: Use of `depends_on`
-- With `autostart = true` (the default), ensure the use of the `depends_on` attribute as shown in the example below. With `grant_id`, the decision makes the deployment wait for the approval when the decision is created: if it can't approve the grant, the apply fails before the deployment. See [the decision](application_access_grant_decision.md). With `autostart = false` the deployment comes first, and the `depends_on` on the decision belongs on the `axual_application_deployment_state` instead (see the [Connector Application guide](../guides/connector-application.md)).
-- We use the `depends_on` attribute because each connector plugin determines the topic names it should use in its own way. By explicitly specifying `depends_on`, the connector owner can protect the deployment until the necessary approvals are in place. Due to the dynamic nature of Connect, this structure is necessary to maintain flexibility and control over the resource creation process.
+### `access_grants`: start after the approval
+- With `autostart = true` (the default), set `access_grants = [axual_application_access_grant_decision.<name>.grant_id]`, as in the example below. Terraform then creates the deployment after the decision. Before the start, the provider checks that each grant is a grant of this application and environment and is Approved; when one is not, the apply stops with an error that names the grant and its status, and nothing is started. See [the decision](application_access_grant_decision.md).
+- Use the decision's `grant_id`, not `axual_application_access_grant.<name>.id`: only the decision's `grant_id` waits for the approval.
+- With `autostart = false` the provider checks only that each grant is of this application and environment. Put `access_grants` on the [`axual_application_deployment_state`](application_deployment_state.md) instead (see the [Connector Application guide](../guides/connector-application.md)). A deployment with `access_grants`, and a principal or credential with `application_deployment` on that same deployment, is a cycle that Terraform refuses.
+- We need the link because each connector plugin determines the topic names it should use in its own way, so the provider can't find the grants a connector needs.
+- `access_grants` is not sent to the platform and not read back: it is empty after an import. A change of it is an in-place update that sends nothing. A configuration that uses `depends_on` on the decision keeps working; replace it with `access_grants`, and the first apply shows an in-place update that changes nothing on the platform.
 
 ## Platform Manager version
 
@@ -107,6 +110,7 @@ cannot upgrade, run with `-parallelism=1`.
 
 > **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
 
+- `access_grants` (Set of String) The access grants this deployment needs, as `axual_application_access_grant_decision.<name>.grant_id`. Terraform then approves the grants before it starts the deployment, and stops the deployment before it revokes them. Before every start the provider checks that each grant is Approved and belongs to this application and environment, and fails without starting. With `autostart = false` only the application and environment are checked. A change is an in-place update. Not sent to the platform and not read back, so it is null after an import.
 - `autostart` (Boolean) Whether this resource starts the deployment. Defaults to `true`: the deployment is created only after an approved `axual_application_access_grant` and an Application Principal or Credential exist, and it is started on create and after every update. Set it to `false` to only store the deployment target and configs, the same way the Self-Service UI does when a deployment target is confirmed. The deployment is then created before the principal or credential and is not started; an `axual_application_deployment_state` resource starts and stops it. `false` is required for a Connector on a registered Kafka Connect cluster (`target_id` set), on MTLS and SASL_SCRAM clusters alike. A legacy Axual Connect Connector supports both values. With `false`, an update that has to stop the deployment starts it again only if it was running before. Changing only this value changes nothing on the platform.
 - `configs` (Map of String, Sensitive) Connector config for Application Deployment. Required for Connector deployments. This field is Sensitive and will not be displayed in server log outputs when using Terraform commands, but its values are kept in the state: put secrets in `secret_configs_wo` instead (Platform Manager 17.0.0 or later). All available application plugin class names, plugin types and plugin configs are listed here in API- `GET: /api/connect_plugins?page=0&size=9999&sort=pluginClass` and in Axual Connect Docs: https://docs.axual.io/connect/Axual-Connect/connect-plugins-catalog/connect-plugins-catalog.html. Once set, it cannot be left out; use `{}` to remove all configs (Platform Manager 16.0.0 or later).
 - `definition` (String) KSML definition for Application Deployment. Required for KSML deployments. Once set, it cannot be left out.
@@ -145,9 +149,7 @@ resource "axual_application_deployment" "connector_axual_application_deployment"
     "errors.retry.delay.max.ms" = "60000",
     "errors.tolerance" = "none"
   }
-  depends_on = [
-    axual_application_access_grant_decision.connector_access-logsource-1,
-  ]
+  access_grants = [axual_application_access_grant_decision.connector_access-logsource-1.grant_id]
 }
 ```
 

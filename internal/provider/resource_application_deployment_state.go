@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -62,6 +63,8 @@ type applicationDeploymentStateResourceData struct {
 	ApplicationDeployment types.String `tfsdk:"application_deployment"`
 	State                 types.String `tfsdk:"state"`
 	CurrentState          types.String `tfsdk:"current_state"`
+	// AccessGrants only orders resources (a link); it is not sent.
+	AccessGrants types.Set `tfsdk:"access_grants"`
 }
 
 func (r *applicationDeploymentStateResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -72,7 +75,7 @@ func (r *applicationDeploymentStateResource) Schema(_ context.Context, _ resourc
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "The desired running state of an Application Deployment: whether it should run or be stopped. " +
 			"Use it with an `axual_application_deployment` that has `autostart = false`, so the deployment (its target and configs) can be created before the principal, credential and access grant, the same order the Self-Service UI uses. " +
-			"Make this resource depend on the access grant approval and on the principal or credential. " +
+			"Set `access_grants` to the `grant_id` of each access grant decision, and link the grant to the principal or credential, so Terraform orders the resources. " +
 			"Create and update send START or STOP and wait for the deployment to get there. " +
 			"Every plan reads the real state, so a deployment that was stopped outside Terraform, or that has failed, shows up as a change and the next apply starts it again. " +
 			"Destroy stops the deployment and, for a Connector, resets it (removes the connector from its Connect cluster, keeping the deployment, its configs and its offsets), so the principal, credential and grant can be removed after it.",
@@ -102,6 +105,14 @@ func (r *applicationDeploymentStateResource) Schema(_ context.Context, _ resourc
 				MarkdownDescription: "The live status Platform Manager reports for the deployment, for example `Running`, `Starting`, `Stopped`, `Failed` or `Undeployed` for a Connector (`Undefined` before Platform Manager 17.0.0).",
 				Computed:            true,
 			},
+			"access_grants": schema.SetAttribute{
+				MarkdownDescription: "The access grants the deployment needs, as `axual_application_access_grant_decision.<name>.grant_id`. " +
+					"Terraform then approves the grants before it starts the deployment, and stops the deployment before it revokes them. " +
+					"Before a start to `RUNNING` the provider checks that each grant is Approved and belongs to the application and environment of the deployment, and fails without starting. " +
+					"A change is an in-place update." + linkImportNote,
+				ElementType: types.StringType,
+				Optional:    true,
+			},
 		},
 	}
 }
@@ -113,6 +124,10 @@ func (r *applicationDeploymentStateResource) Create(ctx context.Context, req res
 		return
 	}
 	data.Id = data.ApplicationDeployment
+	r.checkAccessGrants(ctx, &data, types.SetNull(types.StringType), &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 	// Saved also after an error, so Terraform taints it and destroy stops it. Unlike
 	// axual_application_deployment, a warning here would hide a failed start.
 	if save := r.apply(ctx, &data, resp.Diagnostics.AddError); !save {
@@ -156,12 +171,31 @@ func (r *applicationDeploymentStateResource) Read(ctx context.Context, req resou
 }
 
 func (r *applicationDeploymentStateResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var data applicationDeploymentStateResourceData
+	var data, prior applicationDeploymentStateResourceData
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &data)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &prior)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 	data.Id = data.ApplicationDeployment
+	if data.State.Equal(prior.State) {
+		// Only access_grants changed: it is not sent, and nothing starts.
+		if accessGrantsChanged(data.AccessGrants, prior.AccessGrants) {
+			stopped := data
+			stopped.State = types.StringValue(deploymentStateStopped)
+			r.checkAccessGrants(ctx, &stopped, prior.AccessGrants, &resp.Diagnostics)
+			if resp.Diagnostics.HasError() {
+				return
+			}
+		}
+		data.CurrentState = prior.CurrentState
+		resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+		return
+	}
+	r.checkAccessGrants(ctx, &data, prior.AccessGrants, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 	r.apply(ctx, &data, resp.Diagnostics.AddError)
 	if resp.Diagnostics.HasError() {
 		return
@@ -181,7 +215,7 @@ func (r *applicationDeploymentStateResource) Delete(ctx context.Context, req res
 		return
 	}
 	if err != nil {
-		resp.Diagnostics.AddError("Client Error", err.Error())
+		resp.Diagnostics.AddError("Client Error", withOrderingHint(err.Error()))
 		return
 	}
 	if warning != "" {
@@ -227,6 +261,25 @@ func (r *applicationDeploymentStateResource) ImportState(ctx context.Context, re
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("application_deployment"), req.ID)...)
 }
 
+// checkAccessGrants checks access_grants before apply: before a start to RUNNING every grant must be
+// Approved and of the deployment's application and environment; otherwise a changed list is only
+// checked for its application and environment. A deployment that can't be read is left to apply.
+func (r *applicationDeploymentStateResource) checkAccessGrants(ctx context.Context, data *applicationDeploymentStateResourceData, prior types.Set, diags *diag.Diagnostics) {
+	running := data.State.ValueString() == deploymentStateRunning
+	if !running && !accessGrantsChanged(data.AccessGrants, prior) {
+		return
+	}
+	if len(grantIDs(ctx, data.AccessGrants, diags)) == 0 {
+		return
+	}
+	d, err := r.provider.client.GetApplicationDeployment(data.ApplicationDeployment.ValueString())
+	if err != nil {
+		return
+	}
+	checkAccessGrants(ctx, r.provider, path.Root("access_grants"), data.AccessGrants,
+		d.Embedded.Application.Uid, d.Embedded.Environment.Uid, running, diags)
+}
+
 // apply brings the deployment to the desired state in data and records the live status it ends in.
 // It reports whether Create must save the state, also after an error.
 func (r *applicationDeploymentStateResource) apply(ctx context.Context, data *applicationDeploymentStateResourceData, addError func(string, string)) bool {
@@ -245,7 +298,7 @@ func (r *applicationDeploymentStateResource) apply(ctx context.Context, data *ap
 		sent, err = r.stop(ctx, id, deploymentType)
 	}
 	if err != nil {
-		addError("Application Deployment state not reached", err.Error())
+		addError("Application Deployment state not reached", withOrderingHint(err.Error()))
 		return sent || r.destroyHasWork(ctx, id, deploymentType)
 	}
 

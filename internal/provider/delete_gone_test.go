@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -71,10 +72,35 @@ func emptyState(t *testing.T, r resource.Resource) tfsdk.State {
 func stateFor(t *testing.T, r resource.Resource, data any) tfsdk.State {
 	t.Helper()
 	state := emptyState(t, r)
+	if v := reflect.ValueOf(data); v.Kind() == reflect.Struct {
+		copied := reflect.New(v.Type())
+		copied.Elem().Set(v)
+		data = copied.Interface()
+	}
+	nullUnsetSets(data)
 	if diags := state.Set(context.Background(), data); diags.HasError() {
 		t.Fatalf("set state: %v", diags)
 	}
 	return state
+}
+
+// nullUnsetSets sets each zero types.Set field of the struct data points to to a null set of strings,
+// so a test literal can leave out a link set such as access_grants.
+func nullUnsetSets(data any) {
+	v := reflect.ValueOf(data)
+	if v.Kind() != reflect.Pointer || v.Elem().Kind() != reflect.Struct {
+		return
+	}
+	v = v.Elem()
+	for i := 0; i < v.NumField(); i++ {
+		f := v.Field(i)
+		if !f.CanSet() {
+			continue
+		}
+		if set, ok := f.Interface().(types.Set); ok && set.ElementType(context.Background()) == nil {
+			f.Set(reflect.ValueOf(types.SetNull(types.StringType)))
+		}
+	}
 }
 
 // deleteResource runs Delete of r on a state holding data, against a fake Platform Manager.

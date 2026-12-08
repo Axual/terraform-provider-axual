@@ -53,10 +53,6 @@ resource "axual_topic" "tf-test-flink-topic" {
   retention_policy = "delete"
   properties       = {}
   description      = "Demo of Flink SQL topic via Terraform"
-
-  # A topic has no reference to an environment, so Terraform destroys both in parallel and their
-  # server-side cascades collide on the same access-grant row. This edge serialises them.
-  depends_on = [axual_environment.tf-test-flink-env]
 }
 
 resource "axual_topic_config" "tf-flink-topic-config" {
@@ -68,14 +64,12 @@ resource "axual_topic_config" "tf-flink-topic-config" {
 }
 
 resource "axual_application_access_grant" "tf-test-flink-application-access-grant" {
-  application = axual_application.tf-test-flink-app.id
-  topic       = axual_topic.tf-test-flink-topic.id
-  environment = axual_environment.tf-test-flink-env.id
-  access_type = "CONSUMER"
-  depends_on = [
-    axual_application_credential.flink_axual_application_credential,
-    axual_topic_config.tf-flink-topic-config
-  ]
+  application            = axual_application.tf-test-flink-app.id
+  topic                  = axual_topic.tf-test-flink-topic.id
+  environment            = axual_environment.tf-test-flink-env.id
+  access_type            = "CONSUMER"
+  application_credential = axual_application_credential.flink_axual_application_credential.id
+  topic_config           = axual_topic_config.tf-flink-topic-config.id
 }
 
 resource "axual_application_access_grant_decision" "tf-test-flink-application-access-grant-approval" {
@@ -95,9 +89,6 @@ resource "axual_topic" "tf-test-flink-topic-out" {
   retention_policy = "delete"
   properties       = {}
   description      = "Target topic of the Flink SQL job created via Terraform"
-
-  # Same reason as the source topic above: destroy the topic before the environment.
-  depends_on = [axual_environment.tf-test-flink-env]
 }
 
 resource "axual_topic_config" "tf-flink-topic-out-config" {
@@ -112,14 +103,12 @@ resource "axual_topic_config" "tf-flink-topic-out-config" {
 # PRODUCER grant: with generate_tables_sql = true the platform generates the table DDL from the
 # approved grants, so a topic without a grant has no table to select from or insert into.
 resource "axual_application_access_grant" "tf-test-flink-application-access-grant-out" {
-  application = axual_application.tf-test-flink-app.id
-  topic       = axual_topic.tf-test-flink-topic-out.id
-  environment = axual_environment.tf-test-flink-env.id
-  access_type = "PRODUCER"
-  depends_on = [
-    axual_application_credential.flink_axual_application_credential,
-    axual_topic_config.tf-flink-topic-out-config
-  ]
+  application            = axual_application.tf-test-flink-app.id
+  topic                  = axual_topic.tf-test-flink-topic-out.id
+  environment            = axual_environment.tf-test-flink-env.id
+  access_type            = "PRODUCER"
+  application_credential = axual_application_credential.flink_axual_application_credential.id
+  topic_config           = axual_topic_config.tf-flink-topic-out-config.id
 }
 
 resource "axual_application_access_grant_decision" "tf-test-flink-application-access-grant-approval-out" {

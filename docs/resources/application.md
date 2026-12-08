@@ -53,7 +53,6 @@ resource "axual_application" "dev_dashboard" {
   type = "Java"
   visibility = "Public"
   description = "Dashboard with crucial information for Developers"
-  depends_on = [axual_topic_config.logs_in_production, axual_topic.support]
 }
 ```
 For a full example which shows the capabilities of the latest Terraform provider, check https://github.com/Axual/terraform-provider-axual/tree/master/examples/axual.
@@ -100,8 +99,8 @@ application has grants:
 - If the application also has an `axual_application_credential` with `target = "KAFKA"` on that
   environment, add `depends_on = [axual_application_credential.<name>]` to the principal. Terraform then
   deletes the principal before the credential, and the grants stay approved.
-- Otherwise add the same `lifecycle` block to the `axual_application_access_grant`, and let it depend on
-  the principal (`depends_on`). The grant is revoked and requested again. In an environment where the topic
+- Otherwise add the same `lifecycle` block to the `axual_application_access_grant`, and set
+  `application_principal = axual_application_principal.<name>.id` on it. The grant is revoked and requested again. In an environment where the topic
   owner approves grants, the new request stays Pending until it is approved again. A decision with
   `grant_id = axual_application_access_grant.<name>.id` in the same configuration approves it in the same
   apply, with no extra block. A decision by name or UID needs the `lifecycle` block and
@@ -113,7 +112,8 @@ principal, credential and deployment of the application, in the same apply as th
 (with a saved plan: `terraform plan -replace=<address> -out=tfplan`, then `terraform apply tfplan`). With
 `count` or `for_each`, name each instance and put the whole argument in single quotes, for example
 `-replace='axual_application_principal.dev_dashboard["dev"]'`: an address without the key replaces
-nothing, and the apply then fails. With grants, the rules above still apply: add the `depends_on`, or also
+nothing, and the apply then fails. With grants, the rules above still apply: add the `depends_on` or
+`application_principal`, or also
 replace the grants, and the decisions by name or UID that approve them (a decision with `grant_id` is
 replaced by itself).
 

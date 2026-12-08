@@ -34,7 +34,10 @@ Application Access Grant resource. Purpose of a grant is to request access to a 
 
 ### Optional
 
+- `application_credential` (String) The `axual_application_credential.<name>.id` of this application and environment. Like `application_principal`, for an application that uses a credential (SASL). Not sent to the platform and not read back, so it is null after an import.
+- `application_principal` (String) The `axual_application_principal.<name>.id` of this application and environment. Terraform then creates the grant after the principal, and removes it before the principal. A change, for example a new principal, is an in-place update. Not sent to the platform and not read back, so it is null after an import.
 - `request_again` (String) Free text. Changing the value asks for access again, once, when the grant is `Rejected`, `Revoked` or `Cancelled`: the same grant reopens. On a `Pending` or `Approved` grant a change does nothing. It never revokes. A good value is the reason or ticket, for example `"INC-1300: consumer group fixed"`.
+- `topic_config` (String) The `axual_topic_config.<name>.id` of this topic and environment. Terraform then creates the grant after the topic config, and removes it before the topic config. Must be the config of the same topic and environment. Not sent to the platform and not read back, so it is null after an import.
 
 ### Read-Only
 
@@ -123,12 +126,12 @@ resource "axual_application_access_grant" "dash_consume_from_logs_in_dev" {
   topic = axual_topic.logs.id
   environment = axual_environment.development.id
   access_type = "CONSUMER"
-  depends_on = [
-    axual_application_principal.log_scraper_in_dev_principal,
-    axual_topic_config.logs_in_dev
-  ]
+  application_principal = axual_application_principal.log_scraper_in_dev_principal.id
+  topic_config = axual_topic_config.logs_in_dev.id
 }
 ```
+
+`application_principal` (or `application_credential`) and `topic_config` set the order: Terraform creates the grant after the principal and the topic config, and revokes it before it deletes them. The apply checks that they are of the same application, topic and environment. They are not sent to the platform and not read back, so they are empty after an import. A configuration that uses `depends_on` keeps working; replace it with these links, and the first apply shows an in-place update that changes nothing on the platform.
 
 For a full example which shows the capabilities of the latest Terraform provider, check https://github.com/Axual/terraform-provider-axual/tree/master/examples/axual.
 

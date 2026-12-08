@@ -38,10 +38,6 @@ resource "axual_topic" "example" {
   retention_policy = "delete"
   properties       = {}
   description      = "Topic the AC+TLS connector reads"
-
-  # A topic has no reference to the environment, so without this Terraform destroys both at the same
-  # time, and their server-side cleanups collide on the same access grant.
-  depends_on = [axual_environment.example]
 }
 
 resource "axual_topic_config" "example" {
@@ -73,14 +69,15 @@ resource "axual_application_principal" "example" {
   active      = true
 }
 
-# 2. Topic access. The grant depends on the principal, so a destroy revokes it before it deletes the
-# principal.
+# 2. Topic access. application_principal makes Terraform create the principal first, and revoke
+# the grant before it deletes the principal.
 resource "axual_application_access_grant" "example" {
-  application = axual_application.example.id
-  topic       = axual_topic.example.id
-  environment = axual_environment.example.id
-  access_type = "CONSUMER"
-  depends_on  = [axual_topic_config.example, axual_application_principal.example]
+  application           = axual_application.example.id
+  topic                 = axual_topic.example.id
+  environment           = axual_environment.example.id
+  access_type           = "CONSUMER"
+  topic_config          = axual_topic_config.example.id
+  application_principal = axual_application_principal.example.id
 }
 
 resource "axual_application_access_grant_decision" "example" {
@@ -89,6 +86,8 @@ resource "axual_application_access_grant_decision" "example" {
 }
 
 # 3. The deployment: no target_id (legacy Axual Connect). Creating it starts the connector.
+# access_grants makes Terraform approve the grant first. The apply stops before the start when a
+# grant is not Approved.
 resource "axual_application_deployment" "example" {
   application = axual_application.example.id
   environment = axual_environment.example.id
@@ -99,5 +98,5 @@ resource "axual_application_deployment" "example" {
     "value.converter" = "org.apache.kafka.connect.storage.StringConverter",
     "tasks.max"       = "1",
   }
-  depends_on = [axual_application_access_grant_decision.example]
+  access_grants = [axual_application_access_grant_decision.example.grant_id]
 }

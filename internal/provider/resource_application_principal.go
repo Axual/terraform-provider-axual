@@ -39,6 +39,8 @@ type applicationPrincipalResourceData struct {
 	Custom      types.Bool   `tfsdk:"custom"`
 	Active      types.Bool   `tfsdk:"active"`
 	Id          types.String `tfsdk:"id"`
+	// ApplicationDeployment only orders resources (a link); it is not sent.
+	ApplicationDeployment types.String `tfsdk:"application_deployment"`
 }
 
 func (r *applicationPrincipalResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -171,6 +173,9 @@ func (r *applicationPrincipalResource) Schema(ctx context.Context, req resource.
 				Optional:            true,
 				MarkdownDescription: "A boolean identifying whether we are creating a custom principal. If true, the custom principal will be stored in `principal` property. Custom principal allows an application with SASL+OAUTHBEARER to produce/consume a topic. Custom Application Principal certificate is used to authenticate your application with an IAM provider using the custom ApplicationPrincipal as Client ID",
 			},
+			"application_deployment": linkAttribute("The `axual_application_deployment.<name>.id` of this application and environment. " +
+				"Terraform then creates the principal after the deployment. Needed only when Platform Manager wants the deployment first; " +
+				"don't set it when that deployment has `access_grants` with a grant that links this principal: that is a cycle."),
 		},
 	}
 }
@@ -181,6 +186,10 @@ func (r *applicationPrincipalResource) Create(ctx context.Context, req resource.
 	diags := req.Config.Get(ctx, &data)
 	resp.Diagnostics.Append(diags...)
 
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	r.checkLinks(data, applicationPrincipalResourceData{}, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -205,6 +214,11 @@ func (r *applicationPrincipalResource) Create(ctx context.Context, req resource.
 	returnedUid := strings.ReplaceAll(trimmedResponse, fmt.Sprintf("%s/%s", r.provider.client.ApiURL, "application_principals/"), "")
 
 	data.Id = types.StringValue(returnedUid)
+	// Save now: when a later step fails, Terraform still knows the principal and replaces it on the next apply.
+	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 
 	application, err := r.provider.client.GetApplication(data.Application.ValueString())
 	if err != nil {
@@ -220,7 +234,7 @@ func (r *applicationPrincipalResource) Create(ctx context.Context, req resource.
 		if boolTrue(data.Active) {
 			err = r.provider.client.ActivateApplicationPrincipal(returnedUid)
 			if err != nil {
-				resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to activate application principal, got error: %s", err))
+				resp.Diagnostics.AddError("Client Error", withOrderingHint(fmt.Sprintf("Unable to activate application principal, got error: %s", err)))
 				return
 			}
 			data.Active = types.BoolValue(true)
@@ -269,6 +283,16 @@ func (r *applicationPrincipalResource) Update(ctx context.Context, req resource.
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	r.checkLinks(plan, state, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if onlyPrincipalLinkChanged(plan, state) {
+		plan.Id = state.Id
+		resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 		return
 	}
 
@@ -385,9 +409,22 @@ func (r *applicationPrincipalResource) Delete(ctx context.Context, req resource.
 
 	err := ignoreGone(r.provider.client.DeleteApplicationPrincipal(data.Id.ValueString()))
 	if err != nil {
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to delete application principal, got error: %s", err))
+		resp.Diagnostics.AddError("Client Error", withOrderingHint(fmt.Sprintf("Unable to delete application principal, got error: %s", err)))
 		return
 	}
+}
+
+func (r *applicationPrincipalResource) checkLinks(plan, state applicationPrincipalResourceData, diags *diag.Diagnostics) {
+	if id, ok := linkToCheck(plan.ApplicationDeployment, state.ApplicationDeployment); ok {
+		checkDeploymentLink(r.provider, path.Root("application_deployment"), id, plan.Application.ValueString(), plan.Environment.ValueString(), diags)
+	}
+}
+
+// onlyPrincipalLinkChanged: only application_deployment differs, so the update sends nothing.
+func onlyPrincipalLinkChanged(plan, state applicationPrincipalResourceData) bool {
+	return plan.Principal.Equal(state.Principal) && plan.PrivateKey.Equal(state.PrivateKey) &&
+		plan.Application.Equal(state.Application) && plan.Environment.Equal(state.Environment) &&
+		plan.Custom.Equal(state.Custom) && plan.Active.Equal(state.Active)
 }
 
 func (r *applicationPrincipalResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {

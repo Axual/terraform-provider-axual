@@ -139,3 +139,12 @@ func (c *Client) AddTopicConfigPermissions(topicConfigID string, request Permiss
 	}
 	return nil
 }
+
+// ReadTopicConfigOnly returns the topic config without its schema versions: one GET.
+func (c *Client) ReadTopicConfigOnly(id string) (*TopicConfigResponse, error) {
+	o := TopicConfigResponse{}
+	if err := c.RequestAndMap("GET", fmt.Sprintf("%s/stream_configs/%s", c.ApiURL, id), nil, nil, &o); err != nil {
+		return nil, err
+	}
+	return &o, nil
+}

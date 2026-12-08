@@ -56,20 +56,21 @@ resource "axual_application_deployment" "ac_tls" {
 }
 
 resource "axual_application_principal" "ac_tls" {
-  environment = axual_environment.ac_tls.id
-  application = axual_application.ac_tls.id
-  principal   = file("{{CERTS}}/connector-cert.crt")
-  private_key = file("{{CERTS}}/connector-cert.key")
-  active      = true
-  depends_on  = [axual_application_deployment.ac_tls]
+  environment            = axual_environment.ac_tls.id
+  application            = axual_application.ac_tls.id
+  principal              = file("{{CERTS}}/connector-cert.crt")
+  private_key            = file("{{CERTS}}/connector-cert.key")
+  active                 = true
+  application_deployment = axual_application_deployment.ac_tls.id
 }
 
 resource "axual_application_access_grant" "ac_tls" {
-  application = axual_application.ac_tls.id
-  topic       = axual_topic.ac_tls.id
-  environment = axual_environment.ac_tls.id
-  access_type = "CONSUMER"
-  depends_on  = [axual_topic_config.ac_tls, axual_application_principal.ac_tls]
+  application           = axual_application.ac_tls.id
+  topic                 = axual_topic.ac_tls.id
+  environment           = axual_environment.ac_tls.id
+  access_type           = "CONSUMER"
+  topic_config          = axual_topic_config.ac_tls.id
+  application_principal = axual_application_principal.ac_tls.id
 }
 
 resource "axual_application_access_grant_decision" "ac_tls" {

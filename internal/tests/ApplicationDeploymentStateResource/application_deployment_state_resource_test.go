@@ -4,6 +4,7 @@ import (
 	webclient "axual-webclient"
 	"fmt"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -156,10 +157,12 @@ func TestApplicationDeploymentStateKafkaConnectMtls(t *testing.T) {
 				),
 			},
 			{
-				ResourceName:      kcTlsState,
-				ImportState:       true,
-				ImportStateVerify: true,
-				Config:            GetConnectProvider() + GetFile("kc_tls_setup.tf", "kc_tls_deployment.tf", "kc_tls_state_running.tf"),
+				// Links are not read back, so an import leaves them null.
+				ResourceName:            kcTlsState,
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"access_grants"},
+				Config:                  GetConnectProvider() + GetFile("kc_tls_setup.tf", "kc_tls_deployment.tf", "kc_tls_state_running.tf"),
 			},
 			{
 				// autostart is not stored on the platform, so the default is imported.
@@ -186,6 +189,12 @@ func TestApplicationDeploymentStateKafkaConnectSasl(t *testing.T) {
 		ProtoV6ProviderFactories: GetProviderConfig(t).ProtoV6ProviderFactories,
 		ExternalProviders:        GetProviderConfig(t).ExternalProviders,
 		Steps: []resource.TestStep{
+			// A grant in access_grants that does not exist stops the apply before the start.
+			{
+				Config: GetConnectProvider() + GetFile("kc_sasl_setup.tf") + strings.Replace(GetFile("kc_sasl_state_running.tf"),
+					"axual_application_access_grant_decision.kc_sasl.grant_id", `"00000000000000000000000000000000"`, 1),
+				ExpectError: regexp.MustCompile(`(?i)application access grant`),
+			},
 			{
 				Config: GetConnectProvider() + GetFile("kc_sasl_setup.tf", "kc_sasl_state_running.tf"),
 				Check: resource.ComposeTestCheckFunc(
@@ -204,10 +213,12 @@ func TestApplicationDeploymentStateKafkaConnectSasl(t *testing.T) {
 				Check:  resource.TestCheckResourceAttr(kcSaslState, "current_state", "Running"),
 			},
 			{
-				ResourceName:      kcSaslState,
-				ImportState:       true,
-				ImportStateVerify: true,
-				Config:            GetConnectProvider() + GetFile("kc_sasl_setup.tf", "kc_sasl_state_running.tf"),
+				// Links are not read back, so an import leaves them null.
+				ResourceName:            kcSaslState,
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"access_grants"},
+				Config:                  GetConnectProvider() + GetFile("kc_sasl_setup.tf", "kc_sasl_state_running.tf"),
 			},
 			{
 				ResourceName:            kcSaslDeploy,
@@ -221,7 +232,7 @@ func TestApplicationDeploymentStateKafkaConnectSasl(t *testing.T) {
 				ResourceName:            "axual_application_credential.kc_sasl",
 				ImportState:             true,
 				ImportStateVerify:       true,
-				ImportStateVerifyIgnore: []string{"password", "auth_provider"},
+				ImportStateVerifyIgnore: []string{"password", "auth_provider", "application_deployment"},
 				Config:                  GetConnectProvider() + GetFile("kc_sasl_setup.tf", "kc_sasl_state_running.tf"),
 			},
 			{
@@ -248,10 +259,12 @@ func TestApplicationDeploymentStateAxualConnectMtls(t *testing.T) {
 				),
 			},
 			{
-				ResourceName:      acTlsState,
-				ImportState:       true,
-				ImportStateVerify: true,
-				Config:            GetProvider() + GetFile("ac_tls_setup.tf", "ac_tls_state_running.tf"),
+				// Links are not read back, so an import leaves them null.
+				ResourceName:            acTlsState,
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"access_grants"},
+				Config:                  GetProvider() + GetFile("ac_tls_setup.tf", "ac_tls_state_running.tf"),
 			},
 			{
 				ResourceName:            acTlsDeployment,
@@ -265,8 +278,8 @@ func TestApplicationDeploymentStateAxualConnectMtls(t *testing.T) {
 				ImportState:       true,
 				ImportStateVerify: true,
 				// Same as the connector principal tests: the key is write-only, and the API returns the
-				// certificate without the file's trailing newline.
-				ImportStateVerifyIgnore: []string{"private_key", "active", "principal"},
+				// certificate without the file's trailing newline. The link is not read back.
+				ImportStateVerifyIgnore: []string{"private_key", "active", "principal", "application_deployment"},
 				Config:                  GetProvider() + GetFile("ac_tls_setup.tf", "ac_tls_state_running.tf"),
 			},
 			{
@@ -442,7 +455,7 @@ resource "axual_application_deployment" "ac_exp" {
 resource "axual_application_deployment_state" "ac_exp" {
   application_deployment = axual_application_deployment.ac_exp.id
   state                  = "%s"
-  depends_on             = [axual_application_access_grant_decision.ac_exp, axual_application_principal.ac_exp]
+  access_grants          = [axual_application_access_grant_decision.ac_exp.grant_id]
 }
 `, endpoint, state)
 }
@@ -465,8 +478,8 @@ removed {
 
 // TestExportedAxualConnectDeploymentStaysStopped imports a stopped Axual Connect deployment and its
 // state the way exported configuration does. The import gives autostart = true and the
-// configuration says false: an update of autostart only. Then a config change leaves the
-// deployment stopped.
+// configuration says false: an update of autostart only. The state is imported with access_grants
+// null: an update of the link only. Then a config change leaves the deployment stopped.
 func TestExportedAxualConnectDeploymentStaysStopped(t *testing.T) {
 	const deployment, state = "axual_application_deployment.ac_exp", "axual_application_deployment_state.ac_exp"
 	var deploymentId string
@@ -512,7 +525,8 @@ func TestExportedAxualConnectDeploymentStaysStopped(t *testing.T) {
 					PreApply: []plancheck.PlanCheck{
 						// Imported as autostart = true: an update that changes nothing on the platform.
 						plancheck.ExpectResourceAction(deployment, plancheck.ResourceActionUpdate),
-						plancheck.ExpectResourceAction(state, plancheck.ResourceActionNoop),
+						// Imported with access_grants null: an update of the link only, which sends nothing.
+						plancheck.ExpectResourceAction(state, plancheck.ResourceActionUpdate),
 					},
 				},
 				Check: resource.ComposeTestCheckFunc(

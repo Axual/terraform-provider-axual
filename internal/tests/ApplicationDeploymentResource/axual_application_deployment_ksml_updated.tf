@@ -3,7 +3,5 @@ resource "axual_application_deployment" "ksml_axual_application_deployment" {
   application     = axual_application.tf-test-ksml-app.id
   definition      = file("definitions/ksml-definition.yaml")
   deployment_size = "M"
-  depends_on = [
-    axual_application_access_grant_decision.tf-test-ksml-application-access-grant-approval,
-  ]
+  access_grants   = [axual_application_access_grant_decision.tf-test-ksml-application-access-grant-approval.grant_id]
 }

@@ -51,11 +51,12 @@ resource "axual_application_principal" "ac_exp" {
 }
 
 resource "axual_application_access_grant" "ac_exp" {
-  application = axual_application.ac_exp.id
-  topic       = axual_topic.ac_exp.id
-  environment = axual_environment.ac_exp.id
-  access_type = "CONSUMER"
-  depends_on  = [axual_topic_config.ac_exp, axual_application_principal.ac_exp]
+  application           = axual_application.ac_exp.id
+  topic                 = axual_topic.ac_exp.id
+  environment           = axual_environment.ac_exp.id
+  access_type           = "CONSUMER"
+  topic_config          = axual_topic_config.ac_exp.id
+  application_principal = axual_application_principal.ac_exp.id
 }
 
 resource "axual_application_access_grant_decision" "ac_exp" {
