@@ -301,8 +301,8 @@ func (r *topicConfigResource) Create(ctx context.Context, req resource.CreateReq
 		}
 	}
 
-	r.checkTopicConfigMaskedFields(&resp.Diagnostics, "masked_key_fields", data.MaskedKeyFields, topic.Embedded.KeySchema.Uid)
-	r.checkTopicConfigMaskedFields(&resp.Diagnostics, "masked_value_fields", data.MaskedValueFields, topic.Embedded.ValueSchema.Uid)
+	r.checkTopicConfigMaskedFields(&resp.Diagnostics, "masked_key_fields", data.MaskedKeyFields, topic.Embedded.KeySchema.Uid, strictError)
+	r.checkTopicConfigMaskedFields(&resp.Diagnostics, "masked_value_fields", data.MaskedValueFields, topic.Embedded.ValueSchema.Uid, strictError)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -470,8 +470,8 @@ func (r *topicConfigResource) Update(ctx context.Context, req resource.UpdateReq
 		return
 	}
 	if maskedChanged {
-		r.checkTopicConfigMaskedFields(&resp.Diagnostics, "masked_key_fields", data.MaskedKeyFields, topic.Embedded.KeySchema.Uid)
-		r.checkTopicConfigMaskedFields(&resp.Diagnostics, "masked_value_fields", data.MaskedValueFields, topic.Embedded.ValueSchema.Uid)
+		r.checkTopicConfigMaskedFields(&resp.Diagnostics, "masked_key_fields", data.MaskedKeyFields, topic.Embedded.KeySchema.Uid, strictError)
+		r.checkTopicConfigMaskedFields(&resp.Diagnostics, "masked_value_fields", data.MaskedValueFields, topic.Embedded.ValueSchema.Uid, strictError)
 		if resp.Diagnostics.HasError() {
 			return
 		}

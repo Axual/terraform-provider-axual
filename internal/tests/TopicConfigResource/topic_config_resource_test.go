@@ -386,8 +386,8 @@ func TestTopicConfigMaskedFields(t *testing.T) {
 				),
 			},
 			{
+				// The plan only warns, because the same apply may make the schema less strict first. The apply fails.
 				Config:      files("axual_topic_config_masked_less_strict.tf", "axual_topic_config_masked_schema.tf"),
-				PlanOnly:    true,
 				ExpectError: regexp.MustCompile(`Field is masked strictly on the schema`),
 			},
 			{
@@ -395,6 +395,14 @@ func TestTopicConfigMaskedFields(t *testing.T) {
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr(name, "masked_value_fields.%", "1"),
 					resource.TestCheckResourceAttr(name, "masked_value_fields.gitops1.strict", "true"),
+				),
+			},
+			{
+				// The schema and the topic config are made less strict in one apply: depends_on changes the schema first.
+				Config: files("axual_topic_config_masked_less_strict_after_schema.tf", "axual_topic_config_masked_schema_not_strict.tf"),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(name, "masked_value_fields.gitops1.strict", "false"),
+					CheckSchemaMaskedFields("axual_schema_masked_fields.value", "schema", "gitops1"),
 				),
 			},
 			{

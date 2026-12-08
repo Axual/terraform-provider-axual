@@ -137,7 +137,7 @@ func (r *schemaMaskedFieldsResource) ModifyPlan(ctx context.Context, req resourc
 		resp.Diagnostics.AddAttributeError(path.Root("schema"), "Reading the fields of the schema failed", err.Error())
 		return
 	}
-	checkMaskedFieldsAgainstSchema(&resp.Diagnostics, path.Root("fields"), maskedFieldsFromMap(plan.Fields), schemaFields, false)
+	checkMaskedFieldsAgainstSchema(&resp.Diagnostics, path.Root("fields"), maskedFieldsFromMap(plan.Fields), schemaFields, noStrictCheck)
 }
 
 // write checks the planned names against the fields of the schema, stores them and reads them back.
@@ -150,7 +150,7 @@ func (r *schemaMaskedFieldsResource) write(data *schemaMaskedFieldsResourceData,
 			diags.AddError("Error reading the fields of the schema", err.Error())
 			return
 		}
-		checkMaskedFieldsAgainstSchema(diags, path.Root("fields"), planned, schemaFields, false)
+		checkMaskedFieldsAgainstSchema(diags, path.Root("fields"), planned, schemaFields, noStrictCheck)
 		if diags.HasError() {
 			return
 		}

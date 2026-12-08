@@ -61,21 +61,27 @@ func TestTopicConfigMaskedFieldsKeepsSchemaFieldsOnlyWhenPriorHasThem(t *testing
 
 func TestCheckMaskedFieldsAgainstSchema(t *testing.T) {
 	schemaFields := []webclient.SchemaField{{Name: "name"}, {Name: "ssn", IsMasked: true, IsStrict: true}}
+	strictProblem := []string{"Field is masked strictly on the schema"}
 	for name, tc := range map[string]struct {
-		planned     []webclient.MaskedField
-		checkStrict bool
-		want        []string
+		planned      []webclient.MaskedField
+		strict       strictCheck
+		wantErrors   []string
+		wantWarnings []string
 	}{
-		"known fields":                {[]webclient.MaskedField{{Name: "name"}, {Name: "ssn", IsStrict: true}}, true, nil},
-		"unknown field":               {[]webclient.MaskedField{{Name: "nmae"}}, true, []string{"Unknown field"}},
-		"less strict on topic config": {[]webclient.MaskedField{{Name: "ssn"}}, true, []string{"Field is masked strictly on the schema"}},
-		"less strict on schema":       {[]webclient.MaskedField{{Name: "ssn"}}, false, nil},
+		"known fields":                       {[]webclient.MaskedField{{Name: "name"}, {Name: "ssn", IsStrict: true}}, strictError, nil, nil},
+		"unknown field":                      {[]webclient.MaskedField{{Name: "nmae"}}, strictWarning, []string{"Unknown field"}, nil},
+		"less strict on topic config, apply": {[]webclient.MaskedField{{Name: "ssn"}}, strictError, strictProblem, nil},
+		"less strict on topic config, plan":  {[]webclient.MaskedField{{Name: "ssn"}}, strictWarning, nil, strictProblem},
+		"less strict on schema":              {[]webclient.MaskedField{{Name: "ssn"}}, noStrictCheck, nil, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var diags diag.Diagnostics
-			checkMaskedFieldsAgainstSchema(&diags, path.Root("fields"), tc.planned, schemaFields, tc.checkStrict)
-			if got := summaries(diags, diag.SeverityError); strings.Join(got, "|") != strings.Join(tc.want, "|") {
-				t.Errorf("errors = %v, expected %v", got, tc.want)
+			checkMaskedFieldsAgainstSchema(&diags, path.Root("fields"), tc.planned, schemaFields, tc.strict)
+			if got := summaries(diags, diag.SeverityError); strings.Join(got, "|") != strings.Join(tc.wantErrors, "|") {
+				t.Errorf("errors = %v, expected %v", got, tc.wantErrors)
+			}
+			if got := summaries(diags, diag.SeverityWarning); strings.Join(got, "|") != strings.Join(tc.wantWarnings, "|") {
+				t.Errorf("warnings = %v, expected %v", got, tc.wantWarnings)
 			}
 		})
 	}
@@ -371,5 +377,121 @@ func TestMaskedFieldsToCheck(t *testing.T) {
 		if got := maskedFieldsToCheck(tc.configured, tc.current, tc.schemaVersion); got != tc.want {
 			t.Errorf("%s: got %v, expected %v", name, got, tc.want)
 		}
+	}
+}
+
+// maskingSchemaFields is the answer of GET /schemas/s1/fields: "ssn" is masked strictly by the schema.
+const maskingSchemaFields = `{"fields":[{"name":"email"},{"name":"ssn","isMasked":true,"isStrict":true}]}`
+
+// The plan checks the masked fields of a topic config against the schema of their schema version, not of the
+// topic. A topic config that is less strict than the schema gets a warning: the same apply may change the schema
+// first.
+func TestTopicConfigPlanCheckOfMaskedFields(t *testing.T) {
+	strictProblem := []string{"Field is masked strictly on the schema"}
+	for name, tc := range map[string]struct {
+		fields        []webclient.MaskedField
+		schemaVersion types.String
+		wantErrors    []string
+		wantWarnings  []string
+		wantCalls     int
+	}{
+		"wrong name":                  {[]webclient.MaskedField{{Name: "emial"}}, types.StringValue("v1"), []string{"Unknown field"}, nil, 2},
+		"less strict than the schema": {[]webclient.MaskedField{{Name: "ssn"}}, types.StringValue("v1"), nil, strictProblem, 2},
+		"strict like the schema":      {[]webclient.MaskedField{{Name: "ssn", IsStrict: true}}, types.StringValue("v1"), nil, nil, 2},
+		"schema version unknown":      {[]webclient.MaskedField{{Name: "emial"}}, types.StringUnknown(), nil, nil, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			r := &topicConfigResource{provider: AxualProvider{client: fakePM(t, func(w http.ResponseWriter, req *http.Request) {
+				calls++
+				switch req.Method + " " + req.URL.Path {
+				case "GET /schema_versions/v1":
+					_, _ = w.Write([]byte(`{"uid":"v1","schema":{"id":"s1"}}`))
+				case "GET /schemas/s1/fields":
+					_, _ = w.Write([]byte(maskingSchemaFields))
+				default:
+					t.Errorf("unexpected %s %s", req.Method, req.URL.Path)
+					w.WriteHeader(http.StatusInternalServerError)
+				}
+			})}}
+			plan := testTopicConfigData(map[string]string{})
+			plan.Id, plan.KeySchemaVersion, plan.ValueSchemaVersion = types.StringUnknown(), types.StringNull(), tc.schemaVersion
+			plan.MaskedValueFields = maskedFieldsToMap(tc.fields)
+			planned := stateFor(t, r, plan)
+			req := resource.ModifyPlanRequest{Plan: tfsdk.Plan{Schema: planned.Schema, Raw: planned.Raw},
+				Config: tfsdk.Config{Schema: planned.Schema, Raw: planned.Raw}, State: emptyState(t, r)}
+			resp := resource.ModifyPlanResponse{Plan: req.Plan}
+			r.ModifyPlan(context.Background(), req, &resp)
+			if got := summaries(resp.Diagnostics, diag.SeverityError); strings.Join(got, "|") != strings.Join(tc.wantErrors, "|") {
+				t.Errorf("errors = %v, expected %v", got, tc.wantErrors)
+			}
+			if got := summaries(resp.Diagnostics, diag.SeverityWarning); strings.Join(got, "|") != strings.Join(tc.wantWarnings, "|") {
+				t.Errorf("warnings = %v, expected %v", got, tc.wantWarnings)
+			}
+			if calls != tc.wantCalls {
+				t.Errorf("API calls = %d, expected %d", calls, tc.wantCalls)
+			}
+		})
+	}
+}
+
+// When the schema version is only known at apply, the plan does not check the masked fields. The apply checks
+// them before it changes anything: a wrong name and a less strict field fail, and nothing is written.
+func TestTopicConfigUpdateChecksMaskedFieldsBeforeWriting(t *testing.T) {
+	for name, tc := range map[string]struct {
+		fields    []webclient.MaskedField
+		wantError string
+	}{
+		"wrong name":                  {[]webclient.MaskedField{{Name: "emial"}}, "Unknown field"},
+		"less strict than the schema": {[]webclient.MaskedField{{Name: "ssn"}}, "Field is masked strictly on the schema"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := &topicConfigResource{provider: AxualProvider{client: fakePM(t, func(w http.ResponseWriter, req *http.Request) {
+				switch req.Method + " " + req.URL.Path {
+				case "GET /streams/t1":
+					_, _ = w.Write([]byte(`{"uid":"t1","keyType":"STRING","valueType":"AVRO","_embedded":{"valueSchema":{"uid":"s1"}}}`))
+				case "GET /schema_versions/search/findAllBySchema":
+					_, _ = w.Write([]byte(`{"_embedded":{"schema_versions":[{"uid":"v1"}]}}`))
+				case "GET /schemas/s1/fields":
+					_, _ = w.Write([]byte(maskingSchemaFields))
+				default:
+					t.Errorf("unexpected %s %s: nothing may be written", req.Method, req.URL.Path)
+					w.WriteHeader(http.StatusInternalServerError)
+				}
+			})}}
+			state := testTopicConfigData(map[string]string{})
+			state.KeySchemaVersion, state.ValueSchemaVersion = types.StringNull(), types.StringValue("v1")
+			state.MaskedKeyFields, state.MaskedValueFields = maskedFieldsToMap(nil), maskedFieldsToMap(nil)
+			plan := state
+			plan.MaskedValueFields = maskedFieldsToMap(tc.fields)
+			stateValue, planState := stateFor(t, r, state), stateFor(t, r, plan)
+			resp := resource.UpdateResponse{State: stateValue}
+			r.Update(context.Background(), resource.UpdateRequest{State: stateValue,
+				Config: tfsdk.Config{Schema: planState.Schema, Raw: planState.Raw},
+				Plan:   tfsdk.Plan{Schema: planState.Schema, Raw: planState.Raw}}, &resp)
+			if got := summaries(resp.Diagnostics, diag.SeverityError); strings.Join(got, "|") != tc.wantError {
+				t.Errorf("errors = %v, expected %q", got, tc.wantError)
+			}
+		})
+	}
+}
+
+// A wrong name in axual_schema_masked_fields fails at apply when the plan could not check it, before anything is
+// written.
+func TestSchemaMaskedFieldsCreateChecksNamesBeforeWriting(t *testing.T) {
+	r := &schemaMaskedFieldsResource{provider: AxualProvider{client: fakePM(t, func(w http.ResponseWriter, req *http.Request) {
+		if req.Method+" "+req.URL.Path != "GET /schemas/s1/fields" {
+			t.Errorf("unexpected %s %s: nothing may be written", req.Method, req.URL.Path)
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write([]byte(maskingSchemaFields))
+	})}}
+	planned := stateFor(t, r, schemaMaskedFieldsResourceData{Schema: types.StringValue("s1"),
+		Fields: maskedFieldsToMap([]webclient.MaskedField{{Name: "emial"}})})
+	resp := resource.CreateResponse{State: emptyState(t, r)}
+	r.Create(context.Background(), resource.CreateRequest{Plan: tfsdk.Plan{Schema: planned.Schema, Raw: planned.Raw}}, &resp)
+	if got := summaries(resp.Diagnostics, diag.SeverityError); strings.Join(got, "|") != "Unknown field" {
+		t.Errorf("errors = %v, expected Unknown field", got)
 	}
 }
