@@ -456,7 +456,7 @@ func (r *applicationDeploymentResource) Create(ctx context.Context, req resource
 	if autostart {
 		var startDiags diag.Diagnostics
 		canStart, startDiags = r.checkStartPrerequisites(&data)
-		resp.Diagnostics.Append(startDiags...)
+		resp.Diagnostics.Append(withOrderingHints(startDiags)...)
 		if resp.Diagnostics.HasError() {
 			return
 		}
