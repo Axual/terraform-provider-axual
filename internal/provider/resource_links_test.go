@@ -430,3 +430,32 @@ func TestGrantLinkOnlyUpdateSendsNoWrite(t *testing.T) {
 		t.Errorf("topic config of another environment: %v", resp.Diagnostics)
 	}
 }
+
+// A principal whose activation fails is still saved to state, so the next apply can replace it.
+func TestPrincipalCreateKeepsThePrincipalWhenActivationFails(t *testing.T) {
+	var p AxualProvider
+	p.client = fakePM(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/application_principals":
+			_ = json.NewEncoder(w).Encode(p.client.ApiURL + "/application_principals/new1")
+		case r.Method == http.MethodGet && r.URL.Path == "/applications/app1":
+			_ = json.NewEncoder(w).Encode(map[string]string{"applicationType": "Connector"})
+		default:
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"message":"Private key not found in Vault for the principal to be activated"}`))
+		}
+	})
+	r := &applicationPrincipalResource{provider: p}
+	data := principalData(types.StringNull())
+	data.Id = types.StringNull()
+	config := stateFor(t, r, data)
+	resp := resource.CreateResponse{State: emptyState(t, r)}
+	r.Create(context.Background(), resource.CreateRequest{Config: tfsdk.Config{Schema: config.Schema, Raw: config.Raw}}, &resp)
+	if !resp.Diagnostics.HasError() || !strings.Contains(resp.Diagnostics.Errors()[0].Detail(), "application_deployment") {
+		t.Fatalf("Create: %v, want the activation error with the hint", resp.Diagnostics)
+	}
+	var saved applicationPrincipalResourceData
+	if diags := resp.State.Get(context.Background(), &saved); diags.HasError() || saved.Id.ValueString() != "new1" {
+		t.Errorf("state id = %q (%v), want new1", saved.Id.ValueString(), diags)
+	}
+}
