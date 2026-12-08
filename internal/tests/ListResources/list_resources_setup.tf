@@ -119,3 +119,10 @@ resource "axual_topic_browse_permissions" "tf-query-browse" {
   topic_config = axual_topic_config.tf-query-topic-config.id
   users        = [data.axual_user.ben.id]
 }
+
+resource "axual_schema_masked_fields" "tf-query-masked" {
+  schema = axual_schema_version.tf-query-schema.schema_id
+  fields = {
+    "name" = { strict = true }
+  }
+}

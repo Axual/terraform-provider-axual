@@ -76,7 +76,7 @@ func (r *topicConfigResource) readTopicConfigMaskedFields(data *topicConfigResou
 
 // checkTopicConfigMaskedFields checks the planned masked fields of one side against the fields of the schema
 // of the topic, before anything is written.
-func (r *topicConfigResource) checkTopicConfigMaskedFields(diags *diag.Diagnostics, attribute string, masked types.Map, schemaID string) {
+func (r *topicConfigResource) checkTopicConfigMaskedFields(diags *diag.Diagnostics, attribute string, masked types.Map, schemaID string, strict strictCheck) {
 	if !knownMap(masked) || len(masked.Elements()) == 0 {
 		return
 	}
@@ -89,7 +89,43 @@ func (r *topicConfigResource) checkTopicConfigMaskedFields(diags *diag.Diagnosti
 		diags.AddAttributeError(path.Root(attribute), "Reading the fields of the schema failed", err.Error())
 		return
 	}
-	checkMaskedFieldsAgainstSchema(diags, path.Root(attribute), maskedFieldsFromMap(masked), schemaFields, true)
+	checkMaskedFieldsAgainstSchema(diags, path.Root(attribute), maskedFieldsFromMap(masked), schemaFields, strict)
+}
+
+// planCheckMaskedFields checks new or changed masked fields against the fields of the schema of their schema
+// version, so a wrong name fails the plan and not the apply. The schema comes from the schema version, not from
+// the topic: the same apply may still change the schema of the topic. A side is not checked while its schema
+// version is unknown: a new schema version may add the field.
+func (r *topicConfigResource) planCheckMaskedFields(plan topicConfigResourceData, state *topicConfigResourceData,
+	configKey, configValue types.Map, diags *diag.Diagnostics) {
+	var stateKey, stateValue types.Map
+	if state != nil {
+		stateKey, stateValue = state.MaskedKeyFields, state.MaskedValueFields
+	}
+	for _, side := range []struct {
+		attribute, versionAttribute string
+		configured, current         types.Map
+		schemaVersion               types.String
+	}{
+		{"masked_key_fields", "key_schema_version", configKey, stateKey, plan.KeySchemaVersion},
+		{"masked_value_fields", "value_schema_version", configValue, stateValue, plan.ValueSchemaVersion},
+	} {
+		if !maskedFieldsToCheck(side.configured, side.current, side.schemaVersion) || side.schemaVersion.IsNull() {
+			continue
+		}
+		version, err := r.provider.client.GetSchemaVersion(side.schemaVersion.ValueString())
+		if err != nil {
+			diags.AddAttributeError(path.Root(side.versionAttribute), "Reading the schema version failed", err.Error())
+			continue
+		}
+		r.checkTopicConfigMaskedFields(diags, side.attribute, side.configured, version.Schema.SchemaId, strictWarning)
+	}
+}
+
+// maskedFieldsToCheck reports whether the plan should check one side: it is set, fully known, changed, and its
+// schema version is known.
+func maskedFieldsToCheck(configured, current types.Map, schemaVersion types.String) bool {
+	return fullyKnownMap(configured) && len(configured.Elements()) > 0 && !schemaVersion.IsUnknown() && !configured.Equal(current)
 }
 
 // writeTopicConfigMaskedFields stores the masked fields of both sides. A side that is unknown (left out of the

@@ -16,7 +16,8 @@ Topic Config resource. Once the Topic has been created, the next step to actuall
 - Left out, the provider keeps the masked fields set in Self-Service. Set `{}` to remove them.
 - A nested field is named with a dot, like `address.zip`. The name must be a field of a version of the schema, and `key_schema_version` or `value_schema_version` must be set.
 - Fields that the schema masks (`axual_schema_masked_fields`) are masked anyway. A field that the schema masks strictly cannot be less strict on the topic config.
-- The provider checks the field names and the strict setting during apply, before it changes anything. Only a missing schema version fails in the plan.
+- The provider checks the field names in the plan when the masked fields change. When the schema version is only known at apply (for example a new `axual_schema_version` in the same apply), it checks them during apply, before it changes anything. A missing schema version always fails in the plan.
+- A field that the schema masks strictly and the topic config does not gives a warning in the plan, and the apply fails before it changes anything. To make a field less strict on the schema and the topic config in one apply, give the topic config `depends_on = [axual_schema_masked_fields.<name>]`.
 - When the schema also masks a field, the plan does not show it if the field is removed from the topic config in Self-Service, because browsing still masks it.
 - When Platform Manager cannot give the masked fields, refresh warns and keeps the masked fields of the state. A topic config without a schema version does not read them.
 

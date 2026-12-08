@@ -93,6 +93,11 @@ list "axual_schema_version" "schema" {
   include_resource = true
   config { schema = "io.axual.tfquery.Person" }
 }
+list "axual_schema_masked_fields" "masked" {
+  provider         = axual
+  include_resource = true
+  config { schema = "io.axual.tfquery.Person" }
+}
 list "axual_application_principal" "principal" {
   provider         = axual
   include_resource = true
@@ -202,6 +207,12 @@ func TestListResources(t *testing.T) {
 					querycheck.ExpectLength("axual_application_deployment.deployment", 1),
 					querycheck.ExpectLength("axual_application_deployment_state.deployment_state", 1),
 					querycheck.ExpectLength("axual_schema_version.schema", 1),
+					querycheck.ExpectLength("axual_schema_masked_fields.masked", 1),
+					querycheck.ExpectResourceKnownValues("axual_schema_masked_fields.masked",
+						queryfilter.ByDisplayName(knownvalue.StringExact("io.axual.tfquery.Person")),
+						[]querycheck.KnownValueCheck{
+							{Path: tfjsonpath.New("fields").AtMapKey("name").AtMapKey("strict"), KnownValue: knownvalue.Bool(true)},
+						}),
 
 					// One result, so select it by identity and check its display name.
 					querycheck.ExpectResourceDisplayName("axual_application_deployment.deployment",
@@ -299,6 +310,12 @@ list "axual_topic_config" "missing" {
 			{
 				Config:          setup,
 				ResourceName:    "axual_topic_browse_permissions.tf-query-browse",
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
+			},
+			{
+				Config:          setup,
+				ResourceName:    "axual_schema_masked_fields.tf-query-masked",
 				ImportState:     true,
 				ImportStateKind: resource.ImportBlockWithResourceIdentity,
 			},

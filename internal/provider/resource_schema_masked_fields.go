@@ -15,6 +15,7 @@ import (
 
 var _ resource.Resource = &schemaMaskedFieldsResource{}
 var _ resource.ResourceWithImportState = &schemaMaskedFieldsResource{}
+var _ resource.ResourceWithModifyPlan = &schemaMaskedFieldsResource{}
 
 func NewSchemaMaskedFieldsResource(provider AxualProvider) resource.Resource {
 	return &schemaMaskedFieldsResource{provider: provider}
@@ -116,6 +117,29 @@ func (r *schemaMaskedFieldsResource) ImportState(ctx context.Context, req resour
 	resource.ImportStatePassthroughID(ctx, path.Root("schema"), req, resp)
 }
 
+// ModifyPlan checks new or changed fields against the fields of the schema, so a wrong name fails the plan
+// and not the apply. It does not check while the schema ID is unknown: a new schema version may add the field.
+func (r *schemaMaskedFieldsResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.Plan.Raw.IsNull() || r.provider.client == nil {
+		return
+	}
+	var plan, state schemaMaskedFieldsResourceData
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if !req.State.Raw.IsNull() {
+		resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	}
+	if resp.Diagnostics.HasError() || plan.Schema.IsUnknown() || !fullyKnownMap(plan.Fields) || len(plan.Fields.Elements()) == 0 ||
+		(plan.Schema.Equal(state.Schema) && plan.Fields.Equal(state.Fields)) {
+		return
+	}
+	schemaFields, err := r.provider.client.GetSchemaFields(plan.Schema.ValueString())
+	if err != nil {
+		resp.Diagnostics.AddAttributeError(path.Root("schema"), "Reading the fields of the schema failed", err.Error())
+		return
+	}
+	checkMaskedFieldsAgainstSchema(&resp.Diagnostics, path.Root("fields"), maskedFieldsFromMap(plan.Fields), schemaFields, noStrictCheck)
+}
+
 // write checks the planned names against the fields of the schema, stores them and reads them back.
 func (r *schemaMaskedFieldsResource) write(data *schemaMaskedFieldsResourceData, diags *diag.Diagnostics) {
 	schemaID := data.Schema.ValueString()
@@ -126,7 +150,7 @@ func (r *schemaMaskedFieldsResource) write(data *schemaMaskedFieldsResourceData,
 			diags.AddError("Error reading the fields of the schema", err.Error())
 			return
 		}
-		checkMaskedFieldsAgainstSchema(diags, path.Root("fields"), planned, schemaFields, false)
+		checkMaskedFieldsAgainstSchema(diags, path.Root("fields"), planned, schemaFields, noStrictCheck)
 		if diags.HasError() {
 			return
 		}

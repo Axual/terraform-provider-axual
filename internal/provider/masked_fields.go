@@ -66,11 +66,43 @@ func knownMap(m types.Map) bool {
 	return !m.IsNull() && !m.IsUnknown()
 }
 
+// fullyKnownMap reports whether m is known and not null, and no field in it has an unknown value.
+func fullyKnownMap(m types.Map) bool {
+	if !knownMap(m) {
+		return false
+	}
+	for _, e := range m.Elements() {
+		o, ok := e.(types.Object)
+		if !ok || o.IsUnknown() {
+			return false
+		}
+		for _, a := range o.Attributes() {
+			if a.IsUnknown() {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// strictCheck says how checkMaskedFieldsAgainstSchema reports a field that the schema masks strictly but the
+// plan does not (Platform Manager refuses that for a topic config).
+type strictCheck int
+
+const (
+	// noStrictCheck: the masked fields of the schema itself.
+	noStrictCheck strictCheck = iota
+	// strictWarning: in the plan, the same apply may first make the schema less strict (depends_on).
+	strictWarning
+	// strictError: at apply, the schema is as Platform Manager has it now.
+	strictError
+)
+
 // checkMaskedFieldsAgainstSchema returns an error for each planned field that is not a field of the schema
-// (Platform Manager stores any name, so a typo would mask nothing), and for each field that the schema masks
-// strictly but the plan does not (Platform Manager refuses that for a topic config).
+// (Platform Manager stores any name, so a typo would mask nothing), and reports each field that the schema masks
+// strictly but the plan does not, as strict says.
 func checkMaskedFieldsAgainstSchema(diags *diag.Diagnostics, attribute path.Path, planned []webclient.MaskedField,
-	schemaFields []webclient.SchemaField, checkStrict bool) {
+	schemaFields []webclient.SchemaField, strict strictCheck) {
 	known := map[string]webclient.SchemaField{}
 	var names []string
 	for _, f := range schemaFields {
@@ -82,12 +114,23 @@ func checkMaskedFieldsAgainstSchema(diags *diag.Diagnostics, attribute path.Path
 		schemaField, ok := known[f.Name]
 		if !ok {
 			diags.AddAttributeError(attribute.AtMapKey(f.Name), "Unknown field",
-				fmt.Sprintf("%q is not a field of any version of the schema. The fields are: %s.", f.Name, strings.Join(names, ", ")))
+				fmt.Sprintf("%q is not a field of any version of the schema. The fields are: %s. "+
+					"If a new axual_schema_version adds it, refer to that version, so Terraform uploads it first.", f.Name, strings.Join(names, ", ")))
 			continue
 		}
-		if checkStrict && schemaField.IsMasked && schemaField.IsStrict && !f.IsStrict {
+		if !schemaField.IsMasked || !schemaField.IsStrict || f.IsStrict {
+			continue
+		}
+		switch strict {
+		case strictWarning:
+			diags.AddAttributeWarning(attribute.AtMapKey(f.Name), "Field is masked strictly on the schema",
+				fmt.Sprintf("The schema masks %q strictly now, and a topic config cannot make it less strict, so the apply fails. "+
+					"If this apply also makes the schema mask it less strictly, the apply works when the topic config has "+
+					"depends_on = [axual_schema_masked_fields.<name>].", f.Name))
+		case strictError:
 			diags.AddAttributeError(attribute.AtMapKey(f.Name), "Field is masked strictly on the schema",
-				fmt.Sprintf("The schema masks %q strictly, so a topic config cannot make it less strict. Set strict = true, or remove the field.", f.Name))
+				fmt.Sprintf("The schema masks %q strictly, so a topic config cannot make it less strict. Set strict = true, or remove the field. "+
+					"If this apply also makes the schema mask it less strictly, add depends_on = [axual_schema_masked_fields.<name>] to the topic config.", f.Name))
 		}
 	}
 }

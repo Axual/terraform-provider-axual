@@ -11,8 +11,8 @@
 - A field of any version of the schema can be masked, also a field that only a newer version has.
 - Removing the resource unmasks all fields of the schema.
 - To mask a field on one topic config only, use `masked_key_fields` or `masked_value_fields` of `axual_topic_config`.
-- A topic config in the same configuration that masks fields of this schema needs `depends_on = [axual_schema_masked_fields.<name>]`, so the schema is changed first.
-- The provider checks the field names during apply, before it changes anything.
+- A topic config in the same configuration that masks fields of this schema needs `depends_on = [axual_schema_masked_fields.<name>]`, so the schema is changed first. Then one apply can also make a field less strict on both.
+- The provider checks the field names in the plan when the fields change. When the schema is only known at apply, it checks them during apply, before it changes anything.
 
 {{ .SchemaMarkdown | trimspace }}
 
@@ -66,3 +66,16 @@ The masked fields of a schema can be imported using the schema ID (`schema_id` o
 ```shell
 terraform import axual_schema_masked_fields.example <schema-id>
 ```
+
+In Terraform 1.12 or later, an `import` block can use `identity` instead of `id`:
+
+```terraform
+import {
+  to = axual_schema_masked_fields.example
+  identity = {
+    schema = "b21cf1d63a55436391463cee3f56e393"
+  }
+}
+```
+
+{{ .IdentitySchemaMarkdown | trimspace }}

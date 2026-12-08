@@ -563,7 +563,7 @@ func (r *topicResource) checkLevelsOfNewTopic(ctx context.Context, req resource.
 	}
 	for _, name := range levels {
 		resp.Diagnostics.AddAttributeError(path.Root(name), "Data classification is off",
-			fmt.Sprintf("The tenant has data classification off, so Platform Manager would create the topic without a %s level. "+
+			fmt.Sprintf("The tenant has data classification off, so Platform Manager would create the topic without the %s level. "+
 				"Switch data classification on in the tenant settings, or leave out %s.", name, name))
 	}
 }

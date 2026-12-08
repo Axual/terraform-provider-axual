@@ -175,6 +175,7 @@ func (r *topicConfigResource) ModifyPlan(ctx context.Context, req resource.Modif
 	if r.provider.client == nil || resp.Diagnostics.HasError() {
 		return
 	}
+	r.planCheckMaskedFields(plan, state, configKey, configValue, &resp.Diagnostics)
 	newInfinite := !plan.RetentionTime.IsUnknown() && plan.RetentionTime.ValueInt64() == -1 &&
 		(state == nil || state.RetentionTime.ValueInt64() != -1)
 	newFlush := newFlushProperties(plan.Properties, state)
@@ -300,8 +301,8 @@ func (r *topicConfigResource) Create(ctx context.Context, req resource.CreateReq
 		}
 	}
 
-	r.checkTopicConfigMaskedFields(&resp.Diagnostics, "masked_key_fields", data.MaskedKeyFields, topic.Embedded.KeySchema.Uid)
-	r.checkTopicConfigMaskedFields(&resp.Diagnostics, "masked_value_fields", data.MaskedValueFields, topic.Embedded.ValueSchema.Uid)
+	r.checkTopicConfigMaskedFields(&resp.Diagnostics, "masked_key_fields", data.MaskedKeyFields, topic.Embedded.KeySchema.Uid, strictError)
+	r.checkTopicConfigMaskedFields(&resp.Diagnostics, "masked_value_fields", data.MaskedValueFields, topic.Embedded.ValueSchema.Uid, strictError)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -469,8 +470,8 @@ func (r *topicConfigResource) Update(ctx context.Context, req resource.UpdateReq
 		return
 	}
 	if maskedChanged {
-		r.checkTopicConfigMaskedFields(&resp.Diagnostics, "masked_key_fields", data.MaskedKeyFields, topic.Embedded.KeySchema.Uid)
-		r.checkTopicConfigMaskedFields(&resp.Diagnostics, "masked_value_fields", data.MaskedValueFields, topic.Embedded.ValueSchema.Uid)
+		r.checkTopicConfigMaskedFields(&resp.Diagnostics, "masked_key_fields", data.MaskedKeyFields, topic.Embedded.KeySchema.Uid, strictError)
+		r.checkTopicConfigMaskedFields(&resp.Diagnostics, "masked_value_fields", data.MaskedValueFields, topic.Embedded.ValueSchema.Uid, strictError)
 		if resp.Diagnostics.HasError() {
 			return
 		}

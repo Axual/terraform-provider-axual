@@ -139,6 +139,14 @@ func listSpecs() []listSpec {
 			find:        findSchemaVersions,
 		},
 		{
+			typeName:    "axual_schema_masked_fields",
+			attr:        "schema",
+			description: "Lists the masked fields of schemas. Only schemas that have at least one masked field are returned. Schemas of other owners are returned too; changing their masked fields needs the schema owner or SCHEMA_ADMIN.",
+			newResource: NewSchemaMaskedFieldsResource,
+			filters:     []listFilter{{"schema", "Only the schema with this exact full name, for example `io.axual.example.Person`."}},
+			find:        findSchemaMaskedFields,
+		},
+		{
 			typeName:    "axual_application_principal",
 			attr:        "id",
 			description: "Lists application principals (certificates and custom principals). `private_key` is sensitive, so Terraform leaves it out of generated configuration: set it before you apply.",
@@ -690,6 +698,38 @@ func findSchemaVersions(_ context.Context, c *webclient.Client, f map[string]str
 	return toFound(items, func(it webclient.ListItem) string {
 		return fmt.Sprintf("%s %s", it.Embedded("schema", "name"), it.String("version"))
 	}), nil
+}
+
+// findSchemaMaskedFields reads the fields of each schema, one call per schema, because the schema list
+// does not have them. Use the schema filter in a tenant with many schemas.
+func findSchemaMaskedFields(_ context.Context, c *webclient.Client, f map[string]string) ([]listFound, error) {
+	path, params := "schemas", url.Values{}
+	if f["schema"] != "" {
+		path, params = "schemas/search/findByName", url.Values{"name": {f["schema"]}}
+	}
+	items, err := c.ListAll(path, params)
+	if err != nil {
+		return nil, err
+	}
+	var out []listFound
+	for _, it := range items {
+		name := it.String("name")
+		if want := f["schema"]; want != "" && name != want {
+			// The API search ignores case; the filter is exact, like the other name filters.
+			continue
+		}
+		fields, err := c.GetSchemaFields(it.String("uid"))
+		if isGone(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if len(schemaMaskedFields(fields)) > 0 {
+			out = append(out, listFound{id: it.String("uid"), displayName: name})
+		}
+	}
+	return out, nil
 }
 
 // idsOwnedBy returns the applications or topics (path) to look at: id, or all of the owners group,

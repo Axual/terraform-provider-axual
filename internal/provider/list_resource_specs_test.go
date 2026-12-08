@@ -262,3 +262,36 @@ func TestSchemaFilterIsExact(t *testing.T) {
 		t.Errorf("found %v, %v; expected only v1", found, err)
 	}
 }
+
+// Only schemas with a masked field are listed; a schema deleted during the list is skipped.
+func TestSchemaMaskedFieldsList(t *testing.T) {
+	c := fakeAPI(t, map[string]struct {
+		status int
+		body   string
+	}{
+		"/schemas":           {http.StatusOK, `{"_embedded":{"schemas":[{"uid":"s1","name":"io.axual.A"},{"uid":"s2","name":"io.axual.B"},{"uid":"s3","name":"io.axual.C"}]}}`},
+		"/schemas/s1/fields": {http.StatusOK, `{"fields":[{"name":"email","isMasked":true,"isStrict":true},{"name":"id","isMasked":false}]}`},
+		"/schemas/s2/fields": {http.StatusOK, `{"fields":[{"name":"id","isMasked":false}]}`},
+		"/schemas/s3/fields": {http.StatusNotFound, `{"detail":"Not Found"}`},
+	})
+	found, err := findSchemaMaskedFields(context.Background(), c, map[string]string{})
+	if err != nil || len(found) != 1 || found[0].id != "s1" || found[0].forbidden || found[0].displayName != "io.axual.A" {
+		t.Errorf("found %+v, %v; expected only s1", found, err)
+	}
+}
+
+// The schema filter of the masked fields list is exact, also in case; the API search ignores case.
+func TestSchemaMaskedFieldsFilterIsExact(t *testing.T) {
+	c := fakeAPI(t, map[string]struct {
+		status int
+		body   string
+	}{
+		"/schemas/search/findByName": {http.StatusOK, `{"_embedded":{"schemas":[{"uid":"s1","name":"io.axual.Person"},{"uid":"s2","name":"io.axual.person"}]}}`},
+		"/schemas/s1/fields":         {http.StatusOK, `{"fields":[{"name":"email","isMasked":true}]}`},
+		"/schemas/s2/fields":         {http.StatusOK, `{"fields":[{"name":"email","isMasked":true}]}`},
+	})
+	found, err := findSchemaMaskedFields(context.Background(), c, map[string]string{"schema": "io.axual.Person"})
+	if err != nil || len(found) != 1 || found[0].id != "s1" {
+		t.Errorf("found %+v, %v; expected only s1", found, err)
+	}
+}
