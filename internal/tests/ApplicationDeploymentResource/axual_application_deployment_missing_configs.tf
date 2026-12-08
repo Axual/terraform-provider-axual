@@ -7,14 +7,12 @@ resource "axual_application_principal" "connector_axual_application_principal" {
 }
 
 resource "axual_application_access_grant" "tf-test-application-access-grant" {
-  application = axual_application.tf-test-app.id
-  topic       = axual_topic.tf-test-topic.id
-  environment = axual_environment.tf-test-env.id
-  access_type = "PRODUCER"
-  depends_on = [
-    axual_application_principal.connector_axual_application_principal,
-    axual_topic_config.tf-topic-config
-  ]
+  application           = axual_application.tf-test-app.id
+  topic                 = axual_topic.tf-test-topic.id
+  environment           = axual_environment.tf-test-env.id
+  access_type           = "PRODUCER"
+  application_principal = axual_application_principal.connector_axual_application_principal.id
+  topic_config          = axual_topic_config.tf-topic-config.id
 }
 
 resource "axual_application_access_grant_decision" "tf-test-application-access-grant-approval" {
@@ -36,10 +34,8 @@ resource "time_sleep" "wait_for_principal_activation" {
 }
 
 resource "axual_application_deployment" "connector_axual_application_deployment" {
-  environment = axual_environment.tf-test-env.id
-  application = axual_application.tf-test-app.id
-  depends_on = [
-    axual_application_access_grant_decision.tf-test-application-access-grant-approval,
-    time_sleep.wait_for_principal_activation,
-  ]
+  environment   = axual_environment.tf-test-env.id
+  application   = axual_application.tf-test-app.id
+  access_grants = [axual_application_access_grant_decision.tf-test-application-access-grant-approval.grant_id]
+  depends_on    = [time_sleep.wait_for_principal_activation]
 }

@@ -21,7 +21,7 @@ A `Connector` application on a `SASL_SCRAM`-configured
 [Kafka Connect cluster](../data-sources/connect_cluster.md) needs a credential with
 `target = "KAFKA"` instead of an `axual_application_principal`. Platform Manager creates it only
 for a deployment whose target is already stored, so create the `axual_application_deployment` first
-with `autostart = false`, give the credential `depends_on = [axual_application_deployment...]`, and
+with `autostart = false`, give the credential `application_deployment = axual_application_deployment.<name>.id`, and
 start the connector with an `axual_application_deployment_state`. See the
 [Connector Application Support](../guides/connector-application.md) guide for a full example.
 
@@ -59,6 +59,10 @@ OAuth credential makes a Basic-Auth credential.
 - `application` (String) A valid Id of an existing application
 - `environment` (String) A valid Id of an existing environment
 - `target` (String) What the credential is for: `KAFKA` (a SASL/SCRAM user on the Kafka cluster) or `SCHEMA_REGISTRY` (a Basic-Auth client of the schema registry; needs an Apicurio schema registry with Keycloak on the instance). A change fails at apply; replace the resource instead.
+
+### Optional
+
+- `application_deployment` (String) The `axual_application_deployment.<name>.id` of this application and environment. Terraform then creates the credential after the deployment: a Kafka Connect application needs its deployment first (Platform Manager answers "Select a target Kafka Connect cluster first."). A change is an in-place update. Not sent to the platform and not read back, so it is null after an import.
 
 ### Read-Only
 

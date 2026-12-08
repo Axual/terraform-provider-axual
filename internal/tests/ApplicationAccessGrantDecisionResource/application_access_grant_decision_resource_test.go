@@ -127,7 +127,7 @@ func TestApplicationAccessGrantDecision(t *testing.T) {
 				ResourceName:            decision,
 				ImportState:             true,
 				ImportStateVerify:       true,
-				ImportStateVerifyIgnore: []string{"decision", "reason"},
+				ImportStateVerifyIgnore: []string{"decision", "reason", "topic_config"},
 			},
 			{
 				Destroy: true,

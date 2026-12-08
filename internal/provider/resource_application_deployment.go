@@ -114,6 +114,8 @@ type ApplicationDeploymentResourceData struct {
 	SecretConfigsWo        types.Map   `tfsdk:"secret_configs_wo"`
 	SecretConfigsWoVersion types.Int64 `tfsdk:"secret_configs_wo_version"`
 	SecretConfigKeys       types.Set   `tfsdk:"secret_config_keys"`
+	// AccessGrants only orders resources (a link); it is not sent.
+	AccessGrants types.Set `tfsdk:"access_grants"`
 }
 
 // secretConfigMask is what Platform Manager returns for a stored secret, and what a client sends back
@@ -258,6 +260,14 @@ func (r *applicationDeploymentResource) Schema(ctx context.Context, req resource
 				Optional: true,
 				Computed: true,
 				Default:  booldefault.StaticBool(true),
+			},
+			"access_grants": schema.SetAttribute{
+				MarkdownDescription: "The access grants this deployment needs, as `axual_application_access_grant_decision.<name>.grant_id`. " +
+					"Terraform then approves the grants before it starts the deployment, and stops the deployment before it revokes them. " +
+					"Before every start the provider checks that each grant is Approved and belongs to this application and environment, and fails without starting. " +
+					"With `autostart = false` only the application and environment are checked. A change is an in-place update." + linkImportNote,
+				ElementType: types.StringType,
+				Optional:    true,
 			},
 			"id": schema.StringAttribute{
 				Computed: true,
@@ -437,6 +447,11 @@ func (r *applicationDeploymentResource) Create(ctx context.Context, req resource
 	// UI does when a deployment target is confirmed: the platform needs no principal, credential or
 	// grant for that, and the axual_application_deployment_state resource starts the deployment later.
 	autostart := isAutostart(data.Autostart)
+	checkAccessGrants(ctx, r.provider, path.Root("access_grants"), data.AccessGrants,
+		data.Application.ValueString(), data.Environment.ValueString(), autostart, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 	canStart := false
 	if autostart {
 		var startDiags diag.Diagnostics
@@ -455,7 +470,7 @@ func (r *applicationDeploymentResource) Create(ctx context.Context, req resource
 	}
 	createResponse, err := r.provider.client.CreateApplicationDeployment(ApplicationDeploymentRequest)
 	if err != nil {
-		resp.Diagnostics.AddError("CREATE request error for application deployment resource", fmt.Sprintf("Error message: %s", err.Error()))
+		resp.Diagnostics.AddError("CREATE request error for application deployment resource", withOrderingHint(fmt.Sprintf("Error message: %s", err.Error())))
 		return
 	}
 
@@ -552,8 +567,8 @@ func (r *applicationDeploymentResource) Create(ctx context.Context, req resource
 		if err := startApplicationDeployment(ctx, r.provider.client, data.Id.ValueString(), data.Type.ValueString(), 10*time.Second); err != nil {
 			resp.Diagnostics.AddWarning(
 				"Deployment created but START failed",
-				fmt.Sprintf("The deployment was created and saved to state, but it is not running: %s. "+
-					"Run 'terraform apply' again to retry starting the deployment.", err),
+				withOrderingHint(fmt.Sprintf("The deployment was created and saved to state, but it is not running: %s. "+
+					"Run 'terraform apply' again to retry starting the deployment.", err)),
 			)
 			return
 		}
@@ -808,6 +823,17 @@ func (r *applicationDeploymentResource) Update(ctx context.Context, req resource
 		return
 	}
 
+	// With autostart, an update that stops the deployment starts it again, so its grants must be
+	// Approved first. Otherwise only a changed list is checked, for its application and environment.
+	starts := isAutostart(planData.Autostart) && !isFlinkTaskSizeOnlyChange(&stateData, &planData) && !isOnlyAutostartChange(&stateData, &planData)
+	if starts || accessGrantsChanged(planData.AccessGrants, stateData.AccessGrants) {
+		checkAccessGrants(ctx, r.provider, path.Root("access_grants"), planData.AccessGrants,
+			planData.Application.ValueString(), planData.Environment.ValueString(), starts, &resp.Diagnostics)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	}
+
 	// Resizing a Flink job is the API's cheap path: a `flink_task_size`-only patch reaches
 	// `saveTaskSizeOnly`, which upserts that one config key without calling Ververica and without
 	// checking the job's live state, so the deployment neither has to be stopped nor restarted.
@@ -830,8 +856,8 @@ func (r *applicationDeploymentResource) Update(ctx context.Context, req resource
 		return
 	}
 
-	// `autostart` only decides what this resource does, so changing nothing else is not a change on
-	// the platform. This is also how a state written before `autostart` existed picks up its value.
+	// `autostart` and `access_grants` only decide what this resource does, so changing nothing else is
+	// not a change on the platform. This is also how a state written before `autostart` existed picks up its value.
 	if isOnlyAutostartChange(&stateData, &planData) {
 		resp.Diagnostics.Append(resp.State.Set(ctx, &planData)...)
 		return
@@ -882,7 +908,7 @@ func (r *applicationDeploymentResource) Update(ctx context.Context, req resource
 
 	_, err = r.provider.client.UpdateApplicationDeployment(planData.Id.ValueString(), ApplicationDeploymentUpdateRequest)
 	if err != nil {
-		message := fmt.Sprintf("Unable to update Application Deployment, got error: %s", err)
+		message := withOrderingHint(fmt.Sprintf("Unable to update Application Deployment, got error: %s", err))
 		// The update was refused, so the deployment still has its old settings: start it again
 		// instead of leaving a deployment that was running stopped by a failed apply.
 		if wasRunning {
@@ -910,8 +936,8 @@ func (r *applicationDeploymentResource) Update(ctx context.Context, req resource
 	if err := startApplicationDeployment(ctx, r.provider.client, planData.Id.ValueString(), planData.Type.ValueString(), 5*time.Second); err != nil {
 		resp.Diagnostics.AddError(
 			"Application Deployment START failed",
-			fmt.Sprintf("The deployment was updated but it is not running: %s. "+
-				"Fix the cause of the failure and run 'terraform apply' again.", err),
+			withOrderingHint(fmt.Sprintf("The deployment was updated but it is not running: %s. "+
+				"Fix the cause of the failure and run 'terraform apply' again.", err)),
 		)
 		return
 	}
@@ -942,7 +968,7 @@ func (r *applicationDeploymentResource) Delete(ctx context.Context, req resource
 	if err := deleteWithRetry(ctx, data.Type.ValueString(), flinkDeleteDelay, func() error {
 		return ignoreGone(r.provider.client.DeleteApplicationDeployment(data.Id.ValueString()))
 	}); err != nil {
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to delete Application Deployment, got error: %s", err))
+		resp.Diagnostics.AddError("Client Error", withOrderingHint(fmt.Sprintf("Unable to delete Application Deployment, got error: %s", err)))
 		return
 	}
 }
@@ -1100,7 +1126,7 @@ func (r *applicationDeploymentResource) ImportState(ctx context.Context, req res
 	// an axual_application_deployment_state starts it. `autostart` is not stored on the platform, so
 	// the default is imported; a configuration that says otherwise then only updates the state. A
 	// deployment on a Kafka Connect cluster imports as `false`, the only value allowed there.
-	data := ApplicationDeploymentResourceData{SecretConfigsWo: types.MapNull(types.StringType)}
+	data := ApplicationDeploymentResourceData{SecretConfigsWo: types.MapNull(types.StringType), AccessGrants: types.SetNull(types.StringType)}
 	mapApplicationDeploymentByIdResponseToData(ctx, &data, applicationDeployment)
 	data.Autostart = types.BoolValue(!isKafkaConnectTarget(&data))
 

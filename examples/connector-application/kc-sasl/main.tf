@@ -41,10 +41,6 @@ resource "axual_topic" "example" {
   retention_policy = "delete"
   properties       = {}
   description      = "Topic the KC+SASL connector reads"
-
-  # A topic has no reference to the environment, so without this Terraform destroys both at the same
-  # time, and their server-side cleanups collide on the same access grant.
-  depends_on = [axual_environment.example]
 }
 
 resource "axual_topic_config" "example" {
@@ -86,20 +82,21 @@ resource "axual_application_deployment" "example" {
 # 2. The credential. Platform Manager generates the username and password and stores them for the
 # Connect cluster; it can only do that once the deployment and its target exist.
 resource "axual_application_credential" "example" {
-  environment = axual_environment.example.id
-  application = axual_application.example.id
-  target      = "KAFKA"
-  depends_on  = [axual_application_deployment.example]
+  environment            = axual_environment.example.id
+  application            = axual_application.example.id
+  target                 = "KAFKA"
+  application_deployment = axual_application_deployment.example.id
 }
 
-# 3. Topic access. The grant depends on the credential, so a destroy revokes it before it deletes the
-# credential.
+# 3. Topic access. application_credential makes Terraform create the credential first, and revoke
+# the grant before it deletes the credential.
 resource "axual_application_access_grant" "example" {
-  application = axual_application.example.id
-  topic       = axual_topic.example.id
-  environment = axual_environment.example.id
-  access_type = "CONSUMER"
-  depends_on  = [axual_topic_config.example, axual_application_credential.example]
+  application            = axual_application.example.id
+  topic                  = axual_topic.example.id
+  environment            = axual_environment.example.id
+  access_type            = "CONSUMER"
+  topic_config           = axual_topic_config.example.id
+  application_credential = axual_application_credential.example.id
 }
 
 resource "axual_application_access_grant_decision" "example" {
@@ -108,11 +105,12 @@ resource "axual_application_access_grant_decision" "example" {
 }
 
 # 4. Run it. To stop the connector, change state to "STOPPED" and apply. Removing this resource
-# stops the connector and removes it from the Connect cluster.
+# stops the connector and removes it from the Connect cluster. access_grants makes Terraform approve
+# the grant before the start, and stop the connector before it revokes the grant.
 resource "axual_application_deployment_state" "example" {
   application_deployment = axual_application_deployment.example.id
   state                  = "RUNNING"
-  depends_on             = [axual_application_access_grant_decision.example, axual_application_credential.example]
+  access_grants          = [axual_application_access_grant_decision.example.grant_id]
 }
 
 output "current_state" {
