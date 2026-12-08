@@ -152,13 +152,17 @@ var orderingHints = []struct{ match, hint string }{
 	{"Select a target Kafka Connect cluster first",
 		"Set application_deployment on the axual_application_credential, so Terraform creates the deployment first."},
 	{"cannot be deleted while the connector deployment is running",
-		"Set access_grants on the axual_application_deployment_state, and application_credential or application_principal on the grant, so Terraform stops the deployment first."},
+		"Set access_grants on the axual_application_deployment (autostart) or the axual_application_deployment_state, and application_credential or application_principal on the grant, so Terraform stops the deployment first."},
 	{"Application is currently deployed and can not be updated or deleted",
-		"Set access_grants on the axual_application_deployment_state, and application_credential or application_principal on the grant, so Terraform stops the deployment first."},
+		"Set access_grants on the axual_application_deployment (autostart) or the axual_application_deployment_state, and application_credential or application_principal on the grant, so Terraform stops the deployment first."},
 	{"does not have approved access on any stream",
 		"Set access_grants = [axual_application_access_grant_decision.<name>.grant_id] on the deployment or the deployment state, so Terraform approves the grant first."},
 	{"Please first create and approve Application Access Grant",
 		"Set access_grants = [axual_application_access_grant_decision.<name>.grant_id] on the deployment or the deployment state, so Terraform approves the grant first."},
+	{"Please first create an Application Principal or Application Credential",
+		"Set access_grants = [axual_application_access_grant_decision.<name>.grant_id] on the deployment, and application_principal or application_credential on the grant, so Terraform creates the principal or credential first."},
+	{"Private key not found in Vault",
+		"Set application_deployment on the axual_application_principal, so Terraform creates the deployment first."},
 	{"No active Application Principal",
 		"Set access_grants = [axual_application_access_grant_decision.<name>.grant_id] on the deployment or the deployment state, and application_principal on the grant, so Terraform creates the principal and approves the grant first."},
 }
@@ -172,4 +176,17 @@ func withOrderingHint(msg string) string {
 		}
 	}
 	return msg
+}
+
+// withOrderingHints adds the ordering hint to each error in diags.
+func withOrderingHints(diags diag.Diagnostics) diag.Diagnostics {
+	var out diag.Diagnostics
+	for _, d := range diags {
+		if d.Severity() == diag.SeverityError {
+			out.AddError(d.Summary(), withOrderingHint(d.Detail()))
+		} else {
+			out.Append(d)
+		}
+	}
+	return out
 }

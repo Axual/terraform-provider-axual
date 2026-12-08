@@ -229,7 +229,7 @@ func (r *applicationPrincipalResource) Create(ctx context.Context, req resource.
 		if boolTrue(data.Active) {
 			err = r.provider.client.ActivateApplicationPrincipal(returnedUid)
 			if err != nil {
-				resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to activate application principal, got error: %s", err))
+				resp.Diagnostics.AddError("Client Error", withOrderingHint(fmt.Sprintf("Unable to activate application principal, got error: %s", err)))
 				return
 			}
 			data.Active = types.BoolValue(true)
