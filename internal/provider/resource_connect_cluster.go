@@ -138,8 +138,8 @@ func (r *connectClusterResource) Schema(_ context.Context, _ resource.SchemaRequ
 
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Registers a Kafka Connect cluster on an Instance-Cluster, so Connector applications can be deployed to it " +
-			"with `axual_application_deployment` and `target_id = axual_connect_cluster.<name>.id`. Only a Tenant Admin can register a " +
-			"Kafka Connect cluster. Platform Manager checks the Connect URL, the Vault login and the log viewer before it saves, and " +
+			"with `axual_application_deployment` and `target_id = axual_connect_cluster.<name>.id`. Only a Platform Admin can register a " +
+			"Kafka Connect cluster (a Tenant Admin on Platform Manager 16.0.x). Platform Manager checks the Connect URL, the Vault login and the log viewer before it saves, and " +
 			"reads the plugins of the cluster after it is registered. Needs Platform Manager 16.0.0 or later.\n\n" +
 			"Platform Manager never returns the Vault `role_id` and `secret_id` and the Connect API `password`. Terraform keeps the " +
 			"values from your configuration in the state, so a change made outside Terraform is not seen.",

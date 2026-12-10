@@ -96,7 +96,7 @@ func (r *flinkClusterResource) Schema(ctx context.Context, req resource.SchemaRe
 				},
 			},
 			"owners": schema.StringAttribute{
-				MarkdownDescription: "The id of the Group that owns the Flink Cluster, for example `data.axual_group.platform_team.id`. Members of the owner Group can edit the Flink Cluster, but owning it does not allow deploying to it: add the Group to `authorized_groups` for that. Only a Tenant Admin can change the owner.",
+				MarkdownDescription: "The id of the Group that owns the Flink Cluster, for example `data.axual_group.platform_team.id`. Members of the owner Group can change `authorized_groups`, but owning it does not allow deploying to it: add the Group to `authorized_groups` for that. Only a Platform Admin can change `owners` and the other attributes.",
 				Required:            true,
 			},
 			"authorized_groups": schema.SetAttribute{
