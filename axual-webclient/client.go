@@ -22,6 +22,9 @@ type Client struct {
 	grantActions     chan struct{}
 
 	oldGrantSearch atomic.Bool // set by grantSearch after a 404
+
+	platformVersionMu sync.Mutex
+	platformVersion   string // set by GetPlatformVersion
 }
 
 // maxGrantActions is how many approves, rejects, revokes and cancels the client sends at the same time,
