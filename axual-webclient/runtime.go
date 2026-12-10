@@ -56,6 +56,18 @@ func (c *Client) ListRuntimes(runtimeType, instanceId, clusterId, name string) (
 	return runtimes, nil
 }
 
+// decodeConfig reads the fields of the runtime's type into config. A runtime without a config leaves it
+// as it is.
+func (r *RuntimeResponse) decodeConfig(config any) error {
+	if len(r.Config) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(r.Config, config); err != nil {
+		return fmt.Errorf("config of runtime %s: %w", r.Uid, err)
+	}
+	return nil
+}
+
 func (c *Client) runtimeURL(id string) string {
 	return fmt.Sprintf("%s/runtimes/%s", c.ApiURL, url.PathEscape(id))
 }
