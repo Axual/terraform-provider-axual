@@ -68,6 +68,12 @@ func (r *RuntimeResponse) decodeConfig(config any) error {
 	return nil
 }
 
+// is reports whether the runtime has the given type and is registered on the given Cluster of the
+// given Instance.
+func (r *RuntimeResponse) is(runtimeType, instanceId, clusterId string) bool {
+	return r.Type == runtimeType && r.InstanceId == instanceId && r.ClusterId == clusterId
+}
+
 func (c *Client) runtimeURL(id string) string {
 	return fmt.Sprintf("%s/runtimes/%s", c.ApiURL, url.PathEscape(id))
 }

@@ -264,7 +264,8 @@ func TestRetryIfStopsWhenCancelled(t *testing.T) {
 }
 
 // Destroy of a resource that was deleted outside Terraform is done, not an error. A gone group or
-// Flink cluster gets a 400, as on Platform Manager master. A gone KSML runtime gets a 404.
+// Flink cluster gets a 400 from its own endpoints. /runtimes, where Platform Manager master has the Flink
+// clusters and the KSML runtimes, answers 404.
 func TestDeleteAcceptsAGoneResource(t *testing.T) {
 	client := fakePM(t, pmGoneAnswers)
 	provider := AxualProvider{client: client}
@@ -305,6 +306,21 @@ func TestDeleteAcceptsAGoneResource(t *testing.T) {
 
 // pmGoneAnswers answers like Platform Manager master for resources that do not exist.
 func pmGoneAnswers(w http.ResponseWriter, r *http.Request) {
+	pmGoneAnswersOf("16.1.0-SNAPSHOT")(w, r)
+}
+
+// pmGoneAnswersOf answers like a Platform Manager of the given version for resources that do not exist.
+func pmGoneAnswersOf(version string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/info" {
+			_, _ = w.Write([]byte(`{"version":"` + version + `"}`))
+			return
+		}
+		pmGone(w, r)
+	}
+}
+
+func pmGone(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case strings.Contains(r.URL.Path, "/flink-clusters/"):
 		w.WriteHeader(http.StatusBadRequest)
@@ -320,6 +336,27 @@ func pmGoneAnswers(w http.ResponseWriter, r *http.Request) {
 // A Flink cluster deleted outside Terraform is removed from the state, so destroy and plan go on.
 func TestFlinkClusterReadDropsAGoneCluster(t *testing.T) {
 	r := &flinkClusterResource{provider: AxualProvider{client: fakePM(t, pmGoneAnswers)}}
+	flinkClusterIsDroppedWhenGone(t, r)
+}
+
+// Before 17.0.0 the Flink Cluster endpoints of an Instance-Cluster answer 400 for a Flink Cluster that is gone.
+func TestFlinkClusterGoneOnAnOlderPlatformManager(t *testing.T) {
+	r := &flinkClusterResource{provider: AxualProvider{client: fakePM(t, pmGoneAnswersOf("16.0.5"))}}
+	flinkClusterIsDroppedWhenGone(t, r)
+
+	registries := emptyState(t, r).Schema.GetAttributes()["schema_registries"].GetType().(types.ListType)
+	resp := deleteResource(t, r, &FlinkClusterResourceData{
+		Id: types.StringValue("f1"), InstanceId: types.StringValue("i1"), ClusterId: types.StringValue("c1"),
+		SchemaRegistries: types.ListNull(registries.ElemType),
+		AuthorizedGroups: types.SetNull(types.StringType),
+	})
+	if resp.Diagnostics.HasError() {
+		t.Errorf("delete error = %v, expected none for a Flink Cluster that is gone", resp.Diagnostics)
+	}
+}
+
+func flinkClusterIsDroppedWhenGone(t *testing.T, r *flinkClusterResource) {
+	t.Helper()
 	registries := emptyState(t, r).Schema.GetAttributes()["schema_registries"].GetType().(types.ListType)
 	state := stateFor(t, r, &FlinkClusterResourceData{
 		Id: types.StringValue("f1"), InstanceId: types.StringValue("i1"), ClusterId: types.StringValue("c1"),

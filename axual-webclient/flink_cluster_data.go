@@ -40,3 +40,24 @@ type FlinkClusterRequest struct {
 	// Omitted keeps the stored groups, an empty array clears them. The API rejects an explicit null.
 	AuthorizedGroupIds *[]string `json:"authorizedGroupIds,omitempty"`
 }
+
+// flinkRuntimeConfig is the `config` object of a runtime of type FLINK.
+type flinkRuntimeConfig struct {
+	Url              string `json:"url,omitempty"`
+	Workspace        string `json:"workspace,omitempty"`
+	Namespace        string `json:"namespace,omitempty"`
+	DeploymentTarget string `json:"deploymentTarget,omitempty"`
+	// Left out keeps the stored token. A token that is sent always counts as a change.
+	ApiToken string `json:"apiToken,omitempty"`
+	// Send a list, never nil: /runtimes keeps the stored list for a null, and [] empties it.
+	SchemaRegistries []SchemaRegistryConfig `json:"schemaRegistries"`
+}
+
+// flinkRuntimeUpdateRequest is the body of PATCH /runtimes/{id} for a Flink Cluster. Description is always
+// serialised: clearing it needs an explicit null. The name of a runtime is fixed and not sent.
+type flinkRuntimeUpdateRequest struct {
+	Description        *string            `json:"description"`
+	OwnerGroupId       string             `json:"ownerGroupId,omitempty"`
+	AuthorizedGroupIds *[]string          `json:"authorizedGroupIds,omitempty"`
+	Config             flinkRuntimeConfig `json:"config"`
+}

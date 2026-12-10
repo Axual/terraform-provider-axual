@@ -36,7 +36,8 @@ func PlatformVersionAtLeast(version string, major, minor int) bool {
 func (c *Client) usesRuntimes() (bool, error) {
 	version, err := c.GetPlatformVersion()
 	if err != nil {
-		return false, fmt.Errorf("cannot read the Platform Manager version: %w", err)
+		// Not wrapped: a caller must not take a GET /info that answers 404 for a resource that is gone.
+		return false, fmt.Errorf("cannot read the Platform Manager version: %v", err)
 	}
 	return PlatformVersionAtLeast(version, 16, 1), nil
 }

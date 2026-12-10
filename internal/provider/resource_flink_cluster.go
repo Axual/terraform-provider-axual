@@ -252,16 +252,17 @@ func (r *flinkClusterResource) Read(ctx context.Context, req resource.ReadReques
 }
 
 func (r *flinkClusterResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var data FlinkClusterResourceData
+	var data, state FlinkClusterResourceData
 
 	diags := req.Plan.Get(ctx, &data)
 	resp.Diagnostics.Append(diags...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	flinkClusterRequest := createFlinkClusterRequestFromData(&data)
+	flinkClusterRequest := updateFlinkClusterRequestFromData(&data, &state)
 
 	flinkCluster, err := r.provider.client.UpdateFlinkCluster(data.InstanceId.ValueString(), data.ClusterId.ValueString(), data.Id.ValueString(), flinkClusterRequest)
 	if err != nil {
@@ -329,6 +330,16 @@ func createFlinkClusterRequestFromData(data *FlinkClusterResourceData) webclient
 		ApiToken:           data.ApiToken.ValueString(),
 		SchemaRegistries:   schemaRegistriesForRequest(data.SchemaRegistries),
 	}
+}
+
+// updateFlinkClusterRequestFromData leaves the API token out while it is unchanged, which keeps the stored
+// one. Platform Manager takes a token that is sent as a change, and only a Platform Admin may make that.
+func updateFlinkClusterRequestFromData(plan, state *FlinkClusterResourceData) webclient.FlinkClusterRequest {
+	request := createFlinkClusterRequestFromData(plan)
+	if plan.ApiToken.Equal(state.ApiToken) {
+		request.ApiToken = ""
+	}
+	return request
 }
 
 func mapOwnerToData(data *FlinkClusterResourceData, flinkCluster *webclient.FlinkClusterResponse) {
