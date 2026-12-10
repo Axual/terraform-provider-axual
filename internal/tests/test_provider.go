@@ -59,6 +59,11 @@ type ProviderConfig struct {
 	VervericaWorkspace        string `yaml:"ververicaWorkspace"`
 	VervericaNamespace        string `yaml:"ververicaNamespace"`
 	VervericaDeploymentTarget string `yaml:"ververicaDeploymentTarget"`
+	// KsmlRuntimeUrl is the URL the KSML runtime tests register their KSML runtimes with, on ClusterId.
+	KsmlRuntimeUrl string `yaml:"ksmlRuntimeUrl"`
+	// KsmlRuntimeUrl2 is the URL of a second KSML provisioner, for the runtime a KSML deployment moves to.
+	// Without it that runtime uses KsmlRuntimeUrl.
+	KsmlRuntimeUrl2 string `yaml:"ksmlRuntimeUrl2"`
 	// ResolvedTopicPrefix is only needed by the hand-written Flink table DDL, whose
 	// `CREATE TEMPORARY TABLE` names the real Kafka topic. That test skips when it is empty.
 	ResolvedTopicPrefix string `yaml:"resolvedTopicPrefix"`
@@ -154,6 +159,24 @@ func SkipWithoutVerverica(t *testing.T, config ProviderConfig) {
 	} {
 		if missing(field.value) {
 			SkipForMissingConfig(t, config, "%s is not set in test_config.yaml, so no Flink Cluster can be registered", field.key)
+		}
+	}
+}
+
+// SkipWithoutKsmlRuntime skips a KSML runtime test on a Platform Manager without KSML runtimes, and
+// unless test_config.yaml carries a cluster and a KSML runtime URL to register on it. It signs in, so
+// call it from PreCheck, which only runs with TF_ACC set.
+func SkipWithoutKsmlRuntime(t *testing.T, config ProviderConfig) {
+	t.Helper()
+	if !hasKsmlRuntimes(t) {
+		t.Skip("Platform Manager has no KSML runtimes")
+	}
+	for _, field := range []struct{ key, value string }{
+		{"clusterId", config.ClusterId},
+		{"ksmlRuntimeUrl", config.KsmlRuntimeUrl},
+	} {
+		if missing(field.value) {
+			SkipForMissingConfig(t, config, "%s is not set in test_config.yaml, so no KSML runtime can be registered", field.key)
 		}
 	}
 }
@@ -522,6 +545,26 @@ func GetFlinkProvider() string {
 	  ververica_workspace = "` + config.VervericaWorkspace + `"
 	  ververica_namespace = "` + config.VervericaNamespace + `"
 	  ververica_deployment_target = "` + config.VervericaDeploymentTarget + `"
+	}
+	`
+}
+
+// GetKsmlProvider returns GetProvider() plus the locals the KSML runtime fixtures read.
+func GetKsmlProvider() string {
+	config, err := LoadProviderConfig()
+	if err != nil {
+		log.Panicf("Error loading provider configuration: %s", err)
+	}
+	secondUrl := config.KsmlRuntimeUrl2
+	if missing(secondUrl) {
+		secondUrl = config.KsmlRuntimeUrl
+	}
+
+	return GetProvider() + `
+	locals {
+	  cluster_id = "` + config.ClusterId + `"
+	  ksml_runtime_url = "` + config.KsmlRuntimeUrl + `"
+	  ksml_runtime_url_2 = "` + secondUrl + `"
 	}
 	`
 }
