@@ -31,9 +31,9 @@ func PlatformVersionAtLeast(version string, major, minor int) bool {
 	return gotMajor > major || gotMajor == major && gotMinor >= minor
 }
 
-// usesRuntimes reports whether Platform Manager serves the runtimes of every type on /runtimes: from
+// UsesRuntimes reports whether Platform Manager serves the runtimes of every type on /runtimes: from
 // 16.1, which is released as 17.0.0. An older one has only the endpoints of each type.
-func (c *Client) usesRuntimes() (bool, error) {
+func (c *Client) UsesRuntimes() (bool, error) {
 	version, err := c.GetPlatformVersion()
 	if err != nil {
 		// Not wrapped: a caller must not take a GET /info that answers 404 for a resource that is gone.

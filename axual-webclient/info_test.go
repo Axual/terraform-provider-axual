@@ -67,9 +67,9 @@ func TestUsesRuntimes(t *testing.T) {
 	} {
 		t.Run(version, func(t *testing.T) {
 			client, _ := versionServer(t, &version)
-			got, err := client.usesRuntimes()
+			got, err := client.UsesRuntimes()
 			if err != nil || got != want {
-				t.Errorf("usesRuntimes = %t, error = %v; expected %t", got, err, want)
+				t.Errorf("UsesRuntimes = %t, error = %v; expected %t", got, err, want)
 			}
 		})
 	}
@@ -77,7 +77,7 @@ func TestUsesRuntimes(t *testing.T) {
 	t.Run("a version that cannot be read is an error", func(t *testing.T) {
 		version := ""
 		client, _ := versionServer(t, &version)
-		if _, err := client.usesRuntimes(); err == nil {
+		if _, err := client.UsesRuntimes(); err == nil {
 			t.Error("error = nil, expected the failure of GET /info")
 		}
 	})

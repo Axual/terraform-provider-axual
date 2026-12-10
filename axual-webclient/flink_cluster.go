@@ -10,7 +10,7 @@ import (
 // Instance-Cluster, which 17.0.0 deprecates. The id of a Flink Cluster is the same on both.
 
 func (c *Client) CreateFlinkCluster(instanceId string, clusterId string, req FlinkClusterRequest) (*FlinkClusterResponse, error) {
-	runtimes, err := c.usesRuntimes()
+	runtimes, err := c.UsesRuntimes()
 	if err != nil {
 		return nil, err
 	}
@@ -39,7 +39,7 @@ func (c *Client) CreateFlinkCluster(instanceId string, clusterId string, req Fli
 }
 
 func (c *Client) GetFlinkCluster(instanceId string, clusterId string, id string) (*FlinkClusterResponse, error) {
-	runtimes, err := c.usesRuntimes()
+	runtimes, err := c.UsesRuntimes()
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +55,7 @@ func (c *Client) GetFlinkCluster(instanceId string, clusterId string, id string)
 }
 
 func (c *Client) UpdateFlinkCluster(instanceId string, clusterId string, id string, req FlinkClusterRequest) (*FlinkClusterResponse, error) {
-	runtimes, err := c.usesRuntimes()
+	runtimes, err := c.UsesRuntimes()
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +80,7 @@ func (c *Client) UpdateFlinkCluster(instanceId string, clusterId string, id stri
 }
 
 func (c *Client) DeleteFlinkCluster(instanceId string, clusterId string, id string) error {
-	runtimes, err := c.usesRuntimes()
+	runtimes, err := c.UsesRuntimes()
 	if err != nil {
 		return err
 	}

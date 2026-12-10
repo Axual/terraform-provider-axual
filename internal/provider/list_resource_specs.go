@@ -447,8 +447,9 @@ func findTenant(_ context.Context, c *webclient.Client, _ map[string]string) ([]
 	return []listFound{{id: tenant.Uid, displayName: tenant.Name}}, nil
 }
 
-// findConnectClusters walks every Instance-Cluster of the tenant, since Kafka Connect clusters are listed
-// per Instance-Cluster. The id of each result is "instance_id/cluster_id/id", the import ID.
+// findConnectClusters reads the Kafka Connect clusters from /runtimes. On a Platform Manager without it,
+// it walks every Instance-Cluster of the tenant, since Kafka Connect clusters are listed per
+// Instance-Cluster there. The id of each result is "instance_id/cluster_id/id", the import ID.
 func findConnectClusters(_ context.Context, c *webclient.Client, f map[string]string) ([]listFound, error) {
 	version, err := c.GetPlatformVersion()
 	if err != nil {
@@ -457,6 +458,11 @@ func findConnectClusters(_ context.Context, c *webclient.Client, f map[string]st
 	if !platformVersionAtLeast(version, connectClusterMajor, connectClusterMinor) {
 		return nil, fmt.Errorf("axual_connect_cluster needs Platform Manager %s or later. This Platform Manager is %s",
 			releaseName(connectClusterMajor, connectClusterMinor), version)
+	}
+	if runtimes, err := c.UsesRuntimes(); err != nil {
+		return nil, err
+	} else if runtimes {
+		return findConnectRuntimes(c, f)
 	}
 	var instanceIds []string
 	if f["instance"] != "" {
@@ -494,6 +500,31 @@ func findConnectClusters(_ context.Context, c *webclient.Client, f map[string]st
 				out = append(out, listFound{id: instanceId + "/" + clusterId + "/" + it.String("id"), displayName: name})
 			}
 		}
+	}
+	return out, nil
+}
+
+// findConnectRuntimes reads the Kafka Connect clusters of the tenant, or of one instance, in one list.
+func findConnectRuntimes(c *webclient.Client, f map[string]string) ([]listFound, error) {
+	instanceId := ""
+	if f["instance"] != "" {
+		id, err := resolveInstance(c, f["instance"])
+		if err != nil {
+			return nil, err
+		}
+		instanceId = id
+	}
+	// The name filter of /runtimes compares the whole name, so a part of a name is matched here.
+	runtimes, err := c.ListRuntimes(webclient.RuntimeTypeConnect, instanceId, "", "")
+	if err != nil {
+		return nil, err
+	}
+	var out []listFound
+	for _, runtime := range runtimes {
+		if f["name"] != "" && !strings.Contains(strings.ToLower(runtime.Name), strings.ToLower(f["name"])) {
+			continue
+		}
+		out = append(out, listFound{id: runtime.InstanceId + "/" + runtime.ClusterId + "/" + runtime.Uid, displayName: runtime.Name})
 	}
 	return out, nil
 }

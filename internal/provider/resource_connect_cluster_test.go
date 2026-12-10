@@ -354,6 +354,93 @@ func TestFindConnectClusters(t *testing.T) {
 	}
 }
 
+// connectRuntimesAPI answers like a Platform Manager that serves Kafka Connect clusters on /runtimes, for
+// the clusters of one Instance-Cluster. It fails the test on a call to the Kafka Connect endpoints.
+func connectRuntimesAPI(t *testing.T, clusters map[string]string) *webclient.Client {
+	t.Helper()
+	runtime := func(id string) string {
+		return `{"id":"` + id + `","type":"CONNECT","name":"` + clusters[id] + `","instanceId":"i1","clusterId":"c1"}`
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/info":
+			_, _ = w.Write([]byte(`{"version":"16.1.0-SNAPSHOT"}`))
+		case r.URL.Path == "/instances/i1":
+			_, _ = w.Write([]byte(`{"uid":"i1","name":"Dev","instanceClusters":[{"cluster":{"uid":"c1"}}]}`))
+		case r.URL.Path == "/runtimes":
+			q := r.URL.Query()
+			if q.Get("type") != "CONNECT" {
+				t.Errorf("query = %s, expected type=CONNECT", r.URL.RawQuery)
+			}
+			var items []string
+			for id, name := range clusters {
+				onInstance := !q.Has("instanceId") || q.Get("instanceId") == "i1"
+				if onInstance && (!q.Has("name") || strings.EqualFold(q.Get("name"), name)) {
+					items = append(items, runtime(id))
+				}
+			}
+			_, _ = w.Write([]byte(`{"_embedded":{"runtimes":[` + strings.Join(items, ",") + `]},"page":{"totalPages":1}}`))
+		case strings.HasPrefix(r.URL.Path, "/runtimes/"):
+			id := strings.TrimPrefix(r.URL.Path, "/runtimes/")
+			if _, ok := clusters[id]; ok {
+				_, _ = w.Write([]byte(runtime(id)))
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			t.Errorf("request = %s, expected only /runtimes calls", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return &webclient.Client{HTTPClient: srv.Client(), ApiURL: srv.URL}
+}
+
+// On Platform Manager 17.0.0 the import and the list read /runtimes, with the same results.
+func TestConnectClusterImportAndListOnRuntimes(t *testing.T) {
+	c := connectRuntimesAPI(t, map[string]string{"cc-1": "kc-one", "cc-2": "kc-two"})
+
+	for importID, want := range map[string]string{"i1/c1/cc-1": "cc-1", "i1/c1/kc-two": "cc-2", "i1/c1/name:kc-one": "cc-1"} {
+		t.Run("import "+importID, func(t *testing.T) {
+			identity, diags := importConnectCluster(t, c, importID)
+			if diags.HasError() {
+				t.Fatal(diags)
+			}
+			if identity.Id.ValueString() != want || identity.InstanceId.ValueString() != "i1" || identity.ClusterId.ValueString() != "c1" {
+				t.Errorf("identity = %+v, expected id %s", identity, want)
+			}
+		})
+	}
+	for _, importID := range []string{"i1/c1/missing", "i2/c1/cc-1", "i1/c1/name:cc-1"} {
+		t.Run("import fails "+importID, func(t *testing.T) {
+			if _, diags := importConnectCluster(t, c, importID); !diags.HasError() {
+				t.Errorf("import of %q worked, expected an error", importID)
+			}
+		})
+	}
+
+	t.Run("list by a part of the name", func(t *testing.T) {
+		found, err := findConnectClusters(context.Background(), c, map[string]string{"name": "TWO"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(found) != 1 || found[0].id != "i1/c1/cc-2" || found[0].displayName != "kc-two" {
+			t.Errorf("found = %+v", found)
+		}
+	})
+	for name, filter := range map[string]map[string]string{"list of an instance": {"instance": "i1"}, "list of the tenant": {}} {
+		t.Run(name, func(t *testing.T) {
+			all, err := findConnectClusters(context.Background(), c, filter)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(all) != 2 {
+				t.Errorf("found %d, expected 2", len(all))
+			}
+		})
+	}
+}
+
 func TestFindConnectClustersNeedsPlatformManager16(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"version":"15.0.11"}`))
