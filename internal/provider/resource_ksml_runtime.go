@@ -90,7 +90,7 @@ func (r *ksmlRuntimeResource) Schema(ctx context.Context, req resource.SchemaReq
 				},
 			},
 			"owners": schema.StringAttribute{
-				MarkdownDescription: "The id of the Group that owns the KSML runtime, for example `data.axual_group.platform_team.id`. Members of the owner Group can change `description` and `authorized_groups`, but owning it does not allow deploying to it: add the Group to `authorized_groups` for that. Only a Platform Admin can change `owners`, `url` and `schema_registries`.",
+				MarkdownDescription: "The id of the Group that owns the KSML runtime, for example `data.axual_group.platform_team.id`. Members of the owner Group can change `authorized_groups`, but owning it does not allow deploying to it: add the Group to `authorized_groups` for that. Only a Platform Admin can change `owners`, `description`, `url` and `schema_registries`.",
 				Required:            true,
 			},
 			"authorized_groups": schema.SetAttribute{
