@@ -32,7 +32,8 @@ func PlatformVersionAtLeast(version string, major, minor int) bool {
 }
 
 // UsesRuntimes reports whether Platform Manager serves the runtimes of every type on /runtimes: from
-// 16.1, which is released as 17.0.0. An older one has only the endpoints of each type.
+// 16.1, released as 17.0.0. An older one has only the endpoints of each type. Early 16.1 SNAPSHOT
+// builds have only those too, but this cannot tell them apart and answers true.
 func (c *Client) UsesRuntimes() (bool, error) {
 	version, err := c.GetPlatformVersion()
 	if err != nil {
