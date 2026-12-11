@@ -30,11 +30,9 @@ func (c *Client) DeleteRuntime(id string) error {
 	return c.RequestAndMap("DELETE", c.runtimeURL(id), nil, nil, nil)
 }
 
-// ListRuntimes returns the runtimes of the tenant that match every filter. A filter without a value is
-// left out. Each one compares the whole value, the name ignoring case.
+// ListRuntimes returns the runtimes of the tenant that match every filter that has a value.
 func (c *Client) ListRuntimes(runtimeType, instanceId, clusterId, name string) ([]RuntimeSummary, error) {
-	// The runtimes list cannot be sorted by id, the default of ListAll. Platform Manager orders equal
-	// names by id.
+	// /runtimes cannot be sorted by id, the default of ListAll. It orders equal names by id itself.
 	params := url.Values{"sort": {"name,asc"}}
 	for key, value := range map[string]string{"type": runtimeType, "instanceId": instanceId, "clusterId": clusterId, "name": name} {
 		if value != "" {
