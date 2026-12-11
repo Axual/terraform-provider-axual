@@ -23,7 +23,7 @@ Looks up a Kafka Connect cluster already registered on an Instance-Cluster, so i
 ### Optional
 
 - `id` (String) The Kafka Connect cluster's unique identifier. Provide this or `name`, not both.
-- `name` (String) The Kafka Connect cluster's name. Provide this or `id`, not both. Looking up by name reads every page of the cluster list, since the API has no server-side name filter for this resource.
+- `name` (String) The Kafka Connect cluster's name. Provide this or `id`, not both. The name must match exactly. On a Platform Manager older than 17.0.0, looking up by name reads every page of the cluster list.
 
 ### Read-Only
 

@@ -113,7 +113,7 @@ func TestMapFlinkClusterResponseMapsTheOwnerAndAuthorizedGroups(t *testing.T) {
 		Uid:            "id",
 		OwnerGroupId:   "owner-id",
 		OwnerGroupName: "Owner",
-		AuthorizedGroups: []webclient.FlinkClusterAuthorizedGroup{
+		AuthorizedGroups: []webclient.AuthorizedGroup{
 			{Id: "a", Name: "A"},
 			{Id: "b", Name: "B"},
 		},
@@ -201,5 +201,34 @@ func TestFlinkClusterPlanAllowsDestroyOnOlderPlatformManager(t *testing.T) {
 	r.ModifyPlan(context.Background(), req, &resp)
 	if resp.Diagnostics.HasError() || calls != 0 {
 		t.Fatalf("error = %v, GET /info calls = %d; expected no error and no call", resp.Diagnostics, calls)
+	}
+}
+
+// Platform Manager takes a token that is sent as a change, which only a Platform Admin may make. An update
+// that leaves the token as it is does not send it, so a member of the owner Group can change authorized_groups.
+func TestUpdateFlinkClusterRequestSendsTheTokenOnlyWhenItChanges(t *testing.T) {
+	withToken := func(token types.String) *FlinkClusterResourceData {
+		data := flinkClusterData("owner-id", groupSet("a"))
+		data.ApiToken = token
+		return data
+	}
+	tests := map[string]struct {
+		plan, state types.String
+		want        any
+	}{
+		"unchanged":            {types.StringValue("token"), types.StringValue("token"), nil},
+		"changed":              {types.StringValue("new"), types.StringValue("token"), "new"},
+		"not in the state yet": {types.StringValue("token"), types.StringNull(), "token"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			body := requestBody(t, updateFlinkClusterRequestFromData(withToken(tt.plan), withToken(tt.state)))
+			if body["apiToken"] != tt.want {
+				t.Errorf("apiToken = %v, expected %v", body["apiToken"], tt.want)
+			}
+			if body["ownerGroupId"] != "owner-id" {
+				t.Errorf("ownerGroupId = %v, expected the rest of the request as on a create", body["ownerGroupId"])
+			}
+		})
 	}
 }

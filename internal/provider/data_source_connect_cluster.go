@@ -67,7 +67,7 @@ func (d *connectClusterDataSource) Schema(ctx context.Context, req datasource.Sc
 				Computed:            true,
 			},
 			"name": schema.StringAttribute{
-				MarkdownDescription: "The Kafka Connect cluster's name. Provide this or `id`, not both. Looking up by name reads every page of the cluster list, since the API has no server-side name filter for this resource.",
+				MarkdownDescription: "The Kafka Connect cluster's name. Provide this or `id`, not both. The name must match exactly. On a Platform Manager older than 17.0.0, looking up by name reads every page of the cluster list.",
 				Optional:            true,
 				Computed:            true,
 			},
