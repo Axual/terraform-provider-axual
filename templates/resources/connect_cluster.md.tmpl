@@ -23,7 +23,8 @@
 - Platform Manager 16.0.0 or later. With an older one, the plan stops when it creates or changes an `axual_connect_cluster`.
 
 ## Required Roles
-- TENANT_ADMIN to register, remove or replace a Kafka Connect cluster, and to change its owner. Members of the owner Group can change the other attributes in place, but a change of `name`, `instance_id` or `cluster_id` and `terraform destroy` need a Tenant Admin.
+- Platform Manager 17.0.0 or later: PLATFORM_ADMIN to register, remove or replace a Kafka Connect cluster, and to change every attribute except `authorized_group_ids`. Members of the owner Group can change `authorized_group_ids`. TENANT_ADMIN alone is not enough.
+- Platform Manager 16.0.x: TENANT_ADMIN to register, remove or replace a Kafka Connect cluster, and to change its owner. Members of the owner Group can change the other attributes in place, but a change of `name`, `instance_id` or `cluster_id` and `terraform destroy` need a Tenant Admin.
 
 {{ .SchemaMarkdown | trimspace }}
 

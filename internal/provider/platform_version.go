@@ -3,19 +3,15 @@ package provider
 import (
 	"fmt"
 
+	webclient "axual-webclient"
+
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 )
 
-// platformVersionAtLeast reports whether a Platform Manager version, as GET /info returns it (for
-// example "16.0.3" or "16.1.0-SNAPSHOT"), is major.minor or later. A version it cannot read counts as
-// older.
+// platformVersionAtLeast reports whether a Platform Manager version is major.minor or later.
 func platformVersionAtLeast(version string, major, minor int) bool {
-	var gotMajor, gotMinor int
-	if _, err := fmt.Sscanf(version, "%d.%d", &gotMajor, &gotMinor); err != nil {
-		return false
-	}
-	return gotMajor > major || gotMajor == major && gotMinor >= minor
+	return webclient.PlatformVersionAtLeast(version, major, minor)
 }
 
 // releaseName returns the name of the Platform Manager release that brings major.minor. Master builds

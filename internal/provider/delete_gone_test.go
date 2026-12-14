@@ -264,7 +264,8 @@ func TestRetryIfStopsWhenCancelled(t *testing.T) {
 }
 
 // Destroy of a resource that was deleted outside Terraform is done, not an error. A gone group or
-// Flink cluster gets a 400, as on Platform Manager master.
+// Flink cluster gets a 400 from its own endpoints. /runtimes, where Platform Manager master has the Flink
+// clusters and the KSML runtimes, answers 404.
 func TestDeleteAcceptsAGoneResource(t *testing.T) {
 	client := fakePM(t, pmGoneAnswers)
 	provider := AxualProvider{client: client}
@@ -280,6 +281,11 @@ func TestDeleteAcceptsAGoneResource(t *testing.T) {
 		}},
 		"flink cluster": {flinkCluster, &FlinkClusterResourceData{
 			Id: types.StringValue("f1"), InstanceId: types.StringValue("i1"), ClusterId: types.StringValue("c1"),
+			SchemaRegistries: types.ListNull(registries.ElemType),
+			AuthorizedGroups: types.SetNull(types.StringType),
+		}},
+		"ksml runtime": {&ksmlRuntimeResource{provider: provider}, &KsmlRuntimeResourceData{
+			Id: types.StringValue("r1"), InstanceId: types.StringValue("i1"), ClusterId: types.StringValue("c1"),
 			SchemaRegistries: types.ListNull(registries.ElemType),
 			AuthorizedGroups: types.SetNull(types.StringType),
 		}},
@@ -300,6 +306,21 @@ func TestDeleteAcceptsAGoneResource(t *testing.T) {
 
 // pmGoneAnswers answers like Platform Manager master for resources that do not exist.
 func pmGoneAnswers(w http.ResponseWriter, r *http.Request) {
+	pmGoneAnswersOf("16.1.0-SNAPSHOT")(w, r)
+}
+
+// pmGoneAnswersOf answers like a Platform Manager of the given version for resources that do not exist.
+func pmGoneAnswersOf(version string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/info" {
+			_, _ = w.Write([]byte(`{"version":"` + version + `"}`))
+			return
+		}
+		pmGone(w, r)
+	}
+}
+
+func pmGone(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case strings.Contains(r.URL.Path, "/flink-clusters/"):
 		w.WriteHeader(http.StatusBadRequest)
@@ -315,6 +336,27 @@ func pmGoneAnswers(w http.ResponseWriter, r *http.Request) {
 // A Flink cluster deleted outside Terraform is removed from the state, so destroy and plan go on.
 func TestFlinkClusterReadDropsAGoneCluster(t *testing.T) {
 	r := &flinkClusterResource{provider: AxualProvider{client: fakePM(t, pmGoneAnswers)}}
+	flinkClusterIsDroppedWhenGone(t, r)
+}
+
+// Before 17.0.0 the Flink Cluster endpoints of an Instance-Cluster answer 400 for a Flink Cluster that is gone.
+func TestFlinkClusterGoneOnAnOlderPlatformManager(t *testing.T) {
+	r := &flinkClusterResource{provider: AxualProvider{client: fakePM(t, pmGoneAnswersOf("16.0.5"))}}
+	flinkClusterIsDroppedWhenGone(t, r)
+
+	registries := emptyState(t, r).Schema.GetAttributes()["schema_registries"].GetType().(types.ListType)
+	resp := deleteResource(t, r, &FlinkClusterResourceData{
+		Id: types.StringValue("f1"), InstanceId: types.StringValue("i1"), ClusterId: types.StringValue("c1"),
+		SchemaRegistries: types.ListNull(registries.ElemType),
+		AuthorizedGroups: types.SetNull(types.StringType),
+	})
+	if resp.Diagnostics.HasError() {
+		t.Errorf("delete error = %v, expected none for a Flink Cluster that is gone", resp.Diagnostics)
+	}
+}
+
+func flinkClusterIsDroppedWhenGone(t *testing.T, r *flinkClusterResource) {
+	t.Helper()
 	registries := emptyState(t, r).Schema.GetAttributes()["schema_registries"].GetType().(types.ListType)
 	state := stateFor(t, r, &FlinkClusterResourceData{
 		Id: types.StringValue("f1"), InstanceId: types.StringValue("i1"), ClusterId: types.StringValue("c1"),
@@ -327,5 +369,53 @@ func TestFlinkClusterReadDropsAGoneCluster(t *testing.T) {
 
 	if resp.Diagnostics.HasError() || !resp.State.Raw.IsNull() {
 		t.Errorf("read = %v, state null = %t; expected the cluster removed from the state", resp.Diagnostics, resp.State.Raw.IsNull())
+	}
+}
+
+// A KSML runtime deleted outside Terraform is removed from the state, so destroy and plan go on.
+func TestKsmlRuntimeReadDropsAGoneRuntime(t *testing.T) {
+	r := &ksmlRuntimeResource{provider: AxualProvider{client: fakePM(t, pmGoneAnswers)}}
+	state := stateFor(t, r, &KsmlRuntimeResourceData{
+		Id: types.StringValue("r1"), InstanceId: types.StringValue("i1"), ClusterId: types.StringValue("c1"),
+		SchemaRegistries: types.ListNull(schemaRegistryObjectType()),
+		AuthorizedGroups: types.SetNull(types.StringType),
+	})
+	resp := resource.ReadResponse{State: state}
+
+	r.Read(context.Background(), resource.ReadRequest{State: state}, &resp)
+
+	if resp.Diagnostics.HasError() || !resp.State.Raw.IsNull() {
+		t.Errorf("read = %v, state null = %t; expected the runtime removed from the state", resp.Diagnostics, resp.State.Raw.IsNull())
+	}
+}
+
+// /runtimes answers 404 for a KSML runtime that is gone. A 400 that other resources take as gone is an
+// error here: the runtime stays in the state, and a destroy fails.
+func TestKsmlRuntimeTakesOnlyA404AsGone(t *testing.T) {
+	for _, answer := range []string{"Instance not found", "Cluster not found"} {
+		r := &ksmlRuntimeResource{provider: AxualProvider{client: fakePM(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"detail":"` + answer + `"}`))
+		})}}
+		data := &KsmlRuntimeResourceData{
+			Id: types.StringValue("r1"), InstanceId: types.StringValue("i1"), ClusterId: types.StringValue("c1"),
+			SchemaRegistries: types.ListNull(schemaRegistryObjectType()),
+			AuthorizedGroups: types.SetNull(types.StringType),
+		}
+		t.Run("read: "+answer, func(t *testing.T) {
+			state := stateFor(t, r, data)
+			resp := resource.ReadResponse{State: state}
+
+			r.Read(context.Background(), resource.ReadRequest{State: state}, &resp)
+
+			if !resp.Diagnostics.HasError() || resp.State.Raw.IsNull() {
+				t.Errorf("read = %v, state null = %t; expected an error and the runtime kept in the state", resp.Diagnostics, resp.State.Raw.IsNull())
+			}
+		})
+		t.Run("delete: "+answer, func(t *testing.T) {
+			if resp := deleteResource(t, r, data); !resp.Diagnostics.HasError() {
+				t.Error("delete reported no error, expected one")
+			}
+		})
 	}
 }

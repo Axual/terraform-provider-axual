@@ -22,6 +22,9 @@ type Client struct {
 	grantActions     chan struct{}
 
 	oldGrantSearch atomic.Bool // set by grantSearch after a 404
+
+	platformVersionMu sync.Mutex
+	platformVersion   string // set by GetPlatformVersion
 }
 
 // maxGrantActions is how many approves, rejects, revokes and cancels the client sends at the same time,
@@ -91,6 +94,10 @@ func (c *Client) doRequestWithHeaders(req *http.Request) ([]byte, http.Header, e
 	}
 	if res == nil {
 		return nil, nil, fmt.Errorf("received nil response from HTTP client")
+	}
+	// Platform Manager marks an endpoint it will remove with this header. The query is left out of the log.
+	if res.Header.Get("Deprecation") != "" {
+		log.Printf("[WARN] Deprecated Platform Manager call: %s %s", req.Method, req.URL.Path)
 	}
 	if res.StatusCode == http.StatusNotFound {
 		return nil, nil, NotFoundError

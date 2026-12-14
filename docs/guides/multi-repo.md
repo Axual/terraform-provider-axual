@@ -18,8 +18,8 @@ This guide demonstrates how to use Axual Self Service with the Axual Terraform p
 
 The teams will have the following responsibilities and roles:
 
-- **Admin Team**: Manages `axual_user`, `axual_group`, `axual_environment`, `axual_instance`, `axual_cluster`, `axual_instance_cluster`, `axual_connect_cluster` and `axual_flink_cluster` resources. `axual_connect_cluster` needs Platform Manager 16.0.0 or later, `axual_flink_cluster` 17.0.0 or later.
-  - Roles: `TENANT_ADMIN`, `ENVIRONMENT_ADMIN`
+- **Admin Team**: Manages `axual_user`, `axual_group`, `axual_environment`, `axual_instance`, `axual_cluster`, `axual_instance_cluster`, `axual_connect_cluster`, `axual_flink_cluster` and `axual_ksml_runtime` resources. `axual_connect_cluster` needs Platform Manager 16.0.0 or later, `axual_flink_cluster` and `axual_ksml_runtime` 17.0.0 or later.
+  - Roles: `TENANT_ADMIN`, `ENVIRONMENT_ADMIN`, and on Platform Manager 17.0.0 or later `PLATFORM_ADMIN` for `axual_connect_cluster`, `axual_flink_cluster` and `axual_ksml_runtime`
 
 - **Application Team**: Manages `axual_application`, `axual_application_principal`, and `axual_application_access_grant` resources.
   - Roles: `APPLICATION_AUTHOR`

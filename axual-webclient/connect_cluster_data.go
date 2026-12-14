@@ -90,3 +90,21 @@ type ConnectClusterListResponse struct {
 		TotalPages    int `json:"totalPages"`
 	} `json:"page"`
 }
+
+// connectRuntimeConfig is the `config` object of a runtime of type CONNECT. In an answer the password,
+// the role id and the secret id are always null.
+type connectRuntimeConfig struct {
+	ConnectUrl                string `json:"connectUrl"`
+	ConnectApiAuthentication  string `json:"connectApiAuthentication"`
+	ConnectApiUsername        string `json:"connectApiUsername,omitempty"`
+	ConnectApiPassword        string `json:"connectApiPassword,omitempty"`
+	ConnectApiTruststore      string `json:"connectApiTruststore,omitempty"`
+	AuthMethod                string `json:"authMethod"`
+	ConnectorVaultUrl         string `json:"connectorVaultUrl"`
+	ConnectorVaultPath        string `json:"connectorVaultPath"`
+	ConnectorVaultApprolePath string `json:"connectorVaultApprolePath,omitempty"`
+	ConnectorVaultNamespace   string `json:"connectorVaultNamespace,omitempty"`
+	RoleId                    string `json:"roleId"`
+	SecretId                  string `json:"secretId"`
+	LogViewerUrl              string `json:"logViewerUrl,omitempty"`
+}
