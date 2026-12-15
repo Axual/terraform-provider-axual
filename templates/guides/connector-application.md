@@ -345,7 +345,8 @@ These points apply to AC+TLS with a deployment state, KC+TLS and KC+SASL.
 `access_grants` only tell Terraform the order. They are not sent to the platform and not read back,
 so they are empty after an import. The provider checks that each link points at a resource of the
 same application, topic and environment, and stops with an error on that attribute when it does not.
-The plan does this check when the values are known, else the apply does it.
+For the links of grants, decisions, principals and credentials, the plan does this check when the
+values are known, else the apply does it. The apply checks `access_grants`.
 
 A destroy runs in the opposite order. With a deployment state, it stops the connector, then revokes
 the grant, then deletes the principal or credential, and deletes the deployment last. With

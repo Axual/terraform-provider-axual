@@ -53,6 +53,10 @@ resource "axual_topic" "tf-test-flink-topic" {
   retention_policy = "delete"
   properties       = {}
   description      = "Demo of Flink SQL topic via Terraform"
+
+  # A topic has no reference to an environment, so Terraform destroys both in parallel and their
+  # server-side cascades collide on the same access-grant row. This edge serialises them.
+  depends_on = [axual_environment.tf-test-flink-env]
 }
 
 resource "axual_topic_config" "tf-flink-topic-config" {
@@ -89,6 +93,9 @@ resource "axual_topic" "tf-test-flink-topic-out" {
   retention_policy = "delete"
   properties       = {}
   description      = "Target topic of the Flink SQL job created via Terraform"
+
+  # Same reason as the source topic above: destroy the topic before the environment.
+  depends_on = [axual_environment.tf-test-flink-env]
 }
 
 resource "axual_topic_config" "tf-flink-topic-out-config" {
