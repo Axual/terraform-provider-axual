@@ -226,14 +226,6 @@ func TestApplicationDeploymentKSMLRuntimeResource(t *testing.T) {
 				),
 				ExpectError: regexp.MustCompile(`Attribute restart_policy value must be one of: `),
 			},
-			// Test missing `definition` - should fail response
-			{
-				Config: GetKsmlProvider() + GetFile(
-					"axual_application_deployment_ksml_runtime_setup.tf",
-					"axual_application_deployment_ksml_runtime_missing_definition.tf",
-				),
-				ExpectError: regexp.MustCompile(`KSML_DEFINITION must be provided`),
-			},
 			// Platform Manager refuses a new KSML deployment that names no KSML runtime.
 			{
 				Config: GetKsmlProvider() + GetFile(
@@ -249,6 +241,19 @@ func TestApplicationDeploymentKSMLRuntimeResource(t *testing.T) {
 					"axual_application_deployment_ksml_runtime_not_authorized.tf",
 				),
 				ExpectError: regexp.MustCompile(`is\s+not\s+authorized\s+to\s+deploy\s+to\s+KSML\s+runtime`),
+			},
+			// A KSML deployment on a KSML runtime can be created without `definition`; the next step adds it in place.
+			{
+				Config: GetKsmlProvider() + GetFile(
+					"axual_application_deployment_ksml_runtime_setup.tf",
+					"axual_application_deployment_ksml_runtime_missing_definition.tf",
+				),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttrPair(deployment, "target_id", "axual_ksml_runtime.tf_test_ksml_runtime", "id"),
+					resource.TestCheckResourceAttr(deployment, "type", "Ksml"),
+					resource.TestCheckNoResourceAttr(deployment, "definition"),
+					idUnchanged(deployment, &deploymentId),
+				),
 			},
 			{
 				Config: GetKsmlProvider() + GetFile(

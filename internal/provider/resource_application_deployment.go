@@ -189,7 +189,7 @@ func (r *applicationDeploymentResource) Schema(ctx context.Context, req resource
 				ElementType:         types.StringType,
 			},
 			"definition": schema.StringAttribute{
-				MarkdownDescription: "KSML definition for Application Deployment. Required for KSML deployments. Once set, it cannot be left out.",
+				MarkdownDescription: "KSML definition for Application Deployment. A KSML deployment needs it to start. On Platform Manager 17.0.0 or later, a KSML deployment with a `target_id` can be created without it and get it in a later apply. Once set, it cannot be left out.",
 				Optional:            true,
 			},
 			"deployment_size": schema.StringAttribute{
@@ -1208,6 +1208,7 @@ func mapResponseConfigsToData(ctx context.Context, data *ApplicationDeploymentRe
 	data.SecretConfigKeys = stringSetValue(secretKeys)
 
 	var ksmlDefinition, ksmlDeploymentSize, ksmlRestartPolicy string
+	hasKsmlDefinition := false
 	var flinkSql, flinkTaskSize string
 	var flinkGenerateTablesSql *bool
 
@@ -1216,6 +1217,7 @@ func mapResponseConfigsToData(ctx context.Context, data *ApplicationDeploymentRe
 		switch config.ConfigKey {
 		case "ksml_definition":
 			ksmlDefinition = config.ConfigValue
+			hasKsmlDefinition = true
 		case "ksml_deployment_size":
 			ksmlDeploymentSize = config.ConfigValue
 		case "ksml_restart_policy":
@@ -1239,7 +1241,12 @@ func mapResponseConfigsToData(ctx context.Context, data *ApplicationDeploymentRe
 
 	if isKSML(deploymentType) {
 		data.Type = types.StringValue("Ksml")
-		data.Definition = types.StringValue(ksmlDefinition)
+		// Platform Manager 17.0.0 creates a KSML deployment without a definition; it is added later.
+		if hasKsmlDefinition {
+			data.Definition = types.StringValue(ksmlDefinition)
+		} else {
+			data.Definition = types.StringNull()
+		}
 		if ksmlDeploymentSize != "" {
 			data.DeploymentSize = types.StringValue(ksmlDeploymentSize)
 		} else {
