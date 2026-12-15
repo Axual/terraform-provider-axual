@@ -459,3 +459,99 @@ func TestPrincipalCreateKeepsThePrincipalWhenActivationFails(t *testing.T) {
 		t.Errorf("state id = %q (%v), want new1", saved.Id.ValueString(), diags)
 	}
 }
+
+func modifyPlanLinks(t *testing.T, r resource.ResourceWithModifyPlan, prior, planned any) resource.ModifyPlanResponse {
+	t.Helper()
+	p := stateFor(t, r, planned)
+	state := emptyState(t, r)
+	if prior != nil {
+		state = stateFor(t, r, prior)
+	}
+	resp := resource.ModifyPlanResponse{Plan: tfsdk.Plan{Schema: p.Schema, Raw: p.Raw}}
+	r.ModifyPlan(context.Background(), resource.ModifyPlanRequest{Plan: tfsdk.Plan{Schema: p.Schema, Raw: p.Raw}, State: state}, &resp)
+	return resp
+}
+
+// A wrong link fails the plan when the link and the owners are known, on create and on update.
+func TestLinksAreCheckedInThePlan(t *testing.T) {
+	unknownApp := principalData(types.StringValue("dep2"))
+	unknownApp.Application = types.StringUnknown()
+	cases := []struct {
+		name         string
+		r            func(AxualProvider) resource.ResourceWithModifyPlan
+		prior, plan  any
+		wantErr      string
+		wantRequests int
+	}{
+		{"principal create", func(p AxualProvider) resource.ResourceWithModifyPlan {
+			return &applicationPrincipalResource{provider: p}
+		},
+			nil, principalData(types.StringValue("dep2")), "another application or environment", 1},
+		{"principal update", func(p AxualProvider) resource.ResourceWithModifyPlan {
+			return &applicationPrincipalResource{provider: p}
+		},
+			principalData(types.StringNull()), principalData(types.StringValue("dep2")), "another application or environment", 1},
+		{"principal good link", func(p AxualProvider) resource.ResourceWithModifyPlan {
+			return &applicationPrincipalResource{provider: p}
+		},
+			principalData(types.StringNull()), principalData(types.StringValue("dep1")), "", 1},
+		{"principal unchanged link", func(p AxualProvider) resource.ResourceWithModifyPlan {
+			return &applicationPrincipalResource{provider: p}
+		},
+			principalData(types.StringValue("dep2")), principalData(types.StringValue("dep2")), "", 0},
+		{"principal unknown application", func(p AxualProvider) resource.ResourceWithModifyPlan {
+			return &applicationPrincipalResource{provider: p}
+		},
+			nil, unknownApp, "", 0},
+		{"credential update", func(p AxualProvider) resource.ResourceWithModifyPlan {
+			return &applicationCredentialResource{provider: p}
+		},
+			credentialData(types.StringNull()), credentialData(types.StringValue("dep2")), "another application or environment", 1},
+		{"grant update", func(p AxualProvider) resource.ResourceWithModifyPlan {
+			return &applicationAccessGrantResource{provider: p}
+		},
+			grantData(types.StringValue("p1"), types.StringNull()), grantData(types.StringValue("p1"), types.StringValue("tc2")), "another topic or environment", 1},
+		{"grant create", func(p AxualProvider) resource.ResourceWithModifyPlan {
+			return &applicationAccessGrantResource{provider: p}
+		},
+			nil, grantData(types.StringValue("p2"), types.StringNull()), "another application or environment", 1},
+	}
+	for _, tt := range cases {
+		pm, p := newLinkPM(t)
+		resp := modifyPlanLinks(t, tt.r(p), tt.prior, tt.plan)
+		if tt.wantErr == "" && resp.Diagnostics.HasError() || tt.wantErr != "" && (!resp.Diagnostics.HasError() || !strings.Contains(resp.Diagnostics.Errors()[0].Summary(), tt.wantErr)) {
+			t.Errorf("%s: %v, want %q", tt.name, resp.Diagnostics, tt.wantErr)
+		}
+		if len(pm.requests) != tt.wantRequests {
+			t.Errorf("%s: requests %v, want %d", tt.name, pm.requests, tt.wantRequests)
+		}
+		if w := pm.writes(); len(w) != 0 {
+			t.Errorf("%s: the plan sent %v", tt.name, w)
+		}
+	}
+}
+
+// A grant that can't be read fails the decision's topic_config check, it is not skipped.
+func TestDecisionLinkCheckReportsAFailedGrantRead(t *testing.T) {
+	_, p := newLinkPM(t)
+	r := &grantDecisionResource{provider: p}
+	var diags diag.Diagnostics
+	r.checkLinks(grantDecisionData{GrantId: types.StringValue("gone"), Topic: types.StringUnknown(), Environment: types.StringUnknown(),
+		TopicConfig: types.StringValue("tc1")}, grantDecisionData{}, &diags)
+	if !diags.HasError() || !strings.Contains(diags.Errors()[0].Summary(), "not found") {
+		t.Errorf("diags %v, want the not found error", diags)
+	}
+}
+
+// A deployment that can't be read fails the access_grants check, it is not skipped.
+func TestStateResourceReportsAFailedDeploymentRead(t *testing.T) {
+	_, p := newLinkPM(t)
+	r := &applicationDeploymentStateResource{provider: p}
+	data := stateResourceData(deploymentStateRunning, linkSet(types.StringValue("g1")))
+	data.ApplicationDeployment = types.StringValue("gone")
+	var diags diag.Diagnostics
+	r.checkAccessGrants(context.Background(), &data, types.SetNull(types.StringType), &diags)
+	if !diags.HasError() || !strings.Contains(diags.Errors()[0].Summary(), "not found") {
+		t.Errorf("diags %v, want the not found error", diags)
+	}
+}

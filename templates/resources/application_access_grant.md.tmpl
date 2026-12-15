@@ -108,7 +108,7 @@ resource "axual_application_access_grant" "dash_consume_from_logs_in_dev" {
 }
 ```
 
-`application_principal` (or `application_credential`) and `topic_config` set the order: Terraform creates the grant after the principal and the topic config, and revokes it before it deletes them. The apply checks that they are of the same application, topic and environment. They are not sent to the platform and not read back, so they are empty after an import. A configuration that uses `depends_on` keeps working; replace it with these links, and the first apply shows an in-place update that changes nothing on the platform.
+`application_principal` (or `application_credential`) and `topic_config` set the order: Terraform creates the grant after the principal and the topic config, and revokes it before it deletes them. The plan (or the apply, when a value is known only then) checks that they are of the same application, topic and environment. They are not sent to the platform and not read back, so they are empty after an import. A configuration that uses `depends_on` keeps working; replace it with these links, and the first apply shows an in-place update that changes nothing on the platform.
 
 For a full example which shows the capabilities of the latest Terraform provider, check https://github.com/Axual/terraform-provider-axual/tree/master/examples/axual.
 

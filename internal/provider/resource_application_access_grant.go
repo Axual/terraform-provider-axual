@@ -253,13 +253,21 @@ For detailed instructions, see: https://registry.terraform.io/providers/Axual/ax
 
 // ModifyPlan explains a closed grant, and plans the result of a changed request_again.
 func (r *applicationAccessGrantResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
-	if req.Plan.Raw.IsNull() || req.State.Raw.IsNull() {
+	if req.Plan.Raw.IsNull() {
 		return
 	}
 	var plan, state applicationAccessGrantData
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
-	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if !req.State.Raw.IsNull() {
+		resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	}
 	if resp.Diagnostics.HasError() {
+		return
+	}
+	if ownersKnown(plan.ApplicationId, plan.TopicId, plan.EnvironmentId) {
+		r.checkLinks(plan, state, &resp.Diagnostics)
+	}
+	if resp.Diagnostics.HasError() || req.State.Raw.IsNull() {
 		return
 	}
 	// Fail in the plan, not only at apply: the API can't move a grant to another application, topic,

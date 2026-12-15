@@ -20,6 +20,7 @@ import (
 
 var _ resource.Resource = &applicationPrincipalResource{}
 var _ resource.ResourceWithImportState = &applicationPrincipalResource{}
+var _ resource.ResourceWithModifyPlan = &applicationPrincipalResource{}
 
 func NewApplicationPrincipalResource(provider AxualProvider) resource.Resource {
 	return &applicationPrincipalResource{
@@ -411,6 +412,21 @@ func (r *applicationPrincipalResource) Delete(ctx context.Context, req resource.
 	if err != nil {
 		resp.Diagnostics.AddError("Client Error", withOrderingHint(fmt.Sprintf("Unable to delete application principal, got error: %s", err)))
 		return
+	}
+}
+
+// ModifyPlan checks a new or changed link in the plan when the application and environment are known.
+func (r *applicationPrincipalResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.Plan.Raw.IsNull() {
+		return
+	}
+	var plan, state applicationPrincipalResourceData
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if !req.State.Raw.IsNull() {
+		resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	}
+	if !resp.Diagnostics.HasError() && ownersKnown(plan.Application, plan.Environment) {
+		r.checkLinks(plan, state, &resp.Diagnostics)
 	}
 }
 

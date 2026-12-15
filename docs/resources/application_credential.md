@@ -62,7 +62,7 @@ OAuth credential makes a Basic-Auth credential.
 
 ### Optional
 
-- `application_deployment` (String) The `axual_application_deployment.<name>.id` of this application and environment. Terraform then creates the credential after the deployment: a Kafka Connect application needs its deployment first (Platform Manager answers "Select a target Kafka Connect cluster first."). A change is an in-place update. Not sent to the platform and not read back, so it is null after an import.
+- `application_deployment` (String) The `axual_application_deployment.<name>.id` of this application and environment. Terraform then creates the credential after the deployment: a Kafka Connect application needs its deployment first (Platform Manager answers "Select a target Kafka Connect cluster first."). A change is an in-place update. Don't set it when that deployment has `access_grants` with a grant that links this credential: that is a cycle. Not sent to the platform and not read back, so it is null after an import.
 
 ### Read-Only
 

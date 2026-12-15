@@ -13,8 +13,8 @@ import (
 
 // Link attributes (topic_config, application_principal, application_credential, application_deployment,
 // access_grants) only order resources in Terraform: they are not sent to Platform Manager and not read
-// back. The provider checks at apply that a link points at a resource of the same application,
-// topic and environment.
+// back. The provider checks that a link points at a resource of the same application, topic and
+// environment: in the plan when the values are known, else at apply.
 
 const linkImportNote = " Not sent to the platform and not read back, so it is null after an import."
 
@@ -28,6 +28,17 @@ func linkToCheck(plan, state types.String) (string, bool) {
 		return "", false
 	}
 	return plan.ValueString(), true
+}
+
+// ownersKnown: all owner values are known, so the links can be checked in the plan. Links that are
+// unknown in the plan are checked at apply.
+func ownersKnown(vals ...types.String) bool {
+	for _, v := range vals {
+		if !known(v) {
+			return false
+		}
+	}
+	return true
 }
 
 // linkReadError reports a link that can't be read: gone, or another error.

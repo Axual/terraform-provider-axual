@@ -123,7 +123,8 @@ func (r *applicationCredentialResource) Schema(ctx context.Context, req resource
 			},
 			"application_deployment": linkAttribute("The `axual_application_deployment.<name>.id` of this application and environment. " +
 				"Terraform then creates the credential after the deployment: a Kafka Connect application needs its deployment first " +
-				"(Platform Manager answers \"Select a target Kafka Connect cluster first.\"). A change is an in-place update."),
+				"(Platform Manager answers \"Select a target Kafka Connect cluster first.\"). A change is an in-place update. " +
+				"Don't set it when that deployment has `access_grants` with a grant that links this credential: that is a cycle."),
 		},
 	}
 }
@@ -302,6 +303,21 @@ func (r *applicationCredentialResource) Update(ctx context.Context, req resource
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
+// checkLinksInPlan checks a new or changed link in the plan when the application and environment are known.
+func (r *applicationCredentialResource) checkLinksInPlan(ctx context.Context, req resource.ModifyPlanRequest, diags *diag.Diagnostics) {
+	// Attribute by attribute: types can be unknown in the plan, and a plain list can't hold that.
+	var plan, state applicationCredentialResourceData
+	diags.Append(req.Plan.GetAttribute(ctx, path.Root("application"), &plan.ApplicationId)...)
+	diags.Append(req.Plan.GetAttribute(ctx, path.Root("environment"), &plan.EnvironmentId)...)
+	diags.Append(req.Plan.GetAttribute(ctx, path.Root("application_deployment"), &plan.ApplicationDeployment)...)
+	if !req.State.Raw.IsNull() {
+		diags.Append(req.State.GetAttribute(ctx, path.Root("application_deployment"), &state.ApplicationDeployment)...)
+	}
+	if !diags.HasError() && ownersKnown(plan.ApplicationId, plan.EnvironmentId) {
+		r.checkLinks(plan, state, diags)
+	}
+}
+
 func (r *applicationCredentialResource) checkLinks(plan, state applicationCredentialResourceData, diags *diag.Diagnostics) {
 	if id, ok := linkToCheck(plan.ApplicationDeployment, state.ApplicationDeployment); ok {
 		checkDeploymentLink(r.provider, path.Root("application_deployment"), id, plan.ApplicationId.ValueString(), plan.EnvironmentId.ValueString(), diags)
@@ -431,7 +447,11 @@ func deriveTargetFromTypes(authTypes []webclient.AuthType) string {
 // ModifyPlan warns about a change of application, environment or target: Platform Manager cannot
 // change them, and the update fails.
 func (r *applicationCredentialResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
-	if req.Plan.Raw.IsNull() || req.State.Raw.IsNull() {
+	if req.Plan.Raw.IsNull() {
+		return
+	}
+	r.checkLinksInPlan(ctx, req, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() || req.State.Raw.IsNull() {
 		return
 	}
 	// Only these attributes: types is a plain list and cannot hold an unknown planned value.

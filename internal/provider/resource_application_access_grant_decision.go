@@ -404,6 +404,10 @@ func (r *grantDecisionResource) ModifyPlan(ctx context.Context, req resource.Mod
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	r.checkLinks(plan, state, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 	create := req.State.Raw.IsNull()
 	p := readDecisionPrivate(ctx, req.Private)
 
@@ -862,6 +866,7 @@ func (r *grantDecisionResource) checkLinks(plan, state grantDecisionData, diags 
 		}
 		g, err := r.provider.client.GetGrantView(plan.GrantId.ValueString())
 		if err != nil {
+			linkReadError(path.Root("grant_id"), "Access grant", plan.GrantId.ValueString(), err, diags)
 			return
 		}
 		topic, env = g.TopicUid, g.EnvironmentUid

@@ -274,6 +274,7 @@ func (r *applicationDeploymentStateResource) checkAccessGrants(ctx context.Conte
 	}
 	d, err := r.provider.client.GetApplicationDeployment(data.ApplicationDeployment.ValueString())
 	if err != nil {
+		linkReadError(path.Root("application_deployment"), "Application deployment", data.ApplicationDeployment.ValueString(), err, diags)
 		return
 	}
 	checkAccessGrants(ctx, r.provider, path.Root("access_grants"), data.AccessGrants,
