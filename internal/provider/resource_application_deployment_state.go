@@ -239,13 +239,21 @@ func (r *applicationDeploymentStateResource) resetAfterStop(ctx context.Context,
 		return "", fmt.Errorf("unable to read Application Deployment %s, got error: %s", id, err)
 	}
 
-	if _, err := stopDeploymentAndWait(ctx, r.provider.client, id, deploymentType); err != nil {
-		return "", err
-	}
-	if isConnector(deploymentType) {
-		return resetConnector(ctx, r.provider.client, id)
-	}
-	return "", nil
+	// The stop runs again after a wait: the action that held the deployment may have started it.
+	warning := ""
+	err = whileBusy(ctx, id, func() error {
+		warning = ""
+		if _, err := stopDeploymentAndWait(ctx, r.provider.client, id, deploymentType); err != nil {
+			return err
+		}
+		if !isConnector(deploymentType) {
+			return nil
+		}
+		var resetErr error
+		warning, resetErr = resetConnector(ctx, r.provider.client, id)
+		return resetErr
+	})
+	return warning, err
 }
 
 func (r *applicationDeploymentStateResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
@@ -478,7 +486,7 @@ func resetConnector(ctx context.Context, client *webclient.Client, id string) (s
 
 func sendReset(ctx context.Context, client *webclient.Client, id string) error {
 	if err := operateDeployment(client, id, actionReset); err != nil {
-		return fmt.Errorf("unable to reset Application Deployment %s: %s", id, err)
+		return fmt.Errorf("unable to reset Application Deployment %s: %w", id, err)
 	}
 	tflog.Info(ctx, fmt.Sprintf("Reset Application Deployment %s", id))
 	return nil

@@ -3,6 +3,7 @@ package provider
 import (
 	webclient "axual-webclient"
 	"errors"
+	"net"
 	"net/http"
 	"strings"
 )
@@ -67,6 +68,22 @@ func isConflict(err error) bool {
 		}
 	}
 	return false
+}
+
+// isBusy reports that another action may still hold the deployment, so the same request can work
+// a moment later: a conflict (409 "Another action on this application deployment is still running",
+// or a lost lock), a request that timed out on the client, or a 504 from a proxy that gave up while
+// Platform Manager still works on it.
+func isBusy(err error) bool {
+	if isConflict(err) {
+		return true
+	}
+	var httpErr *webclient.HTTPError
+	if errors.As(err, &httpErr) {
+		return httpErr.StatusCode == http.StatusGatewayTimeout
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
 }
 
 // lockLostAnswers are the texts of the 403 that Platform Manager answers when a request lost a lock.
