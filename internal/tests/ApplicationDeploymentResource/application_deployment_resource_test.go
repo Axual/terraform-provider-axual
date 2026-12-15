@@ -271,6 +271,22 @@ func TestApplicationDeploymentKSMLRuntimeResource(t *testing.T) {
 					idUnchanged(deployment, &deploymentId),
 				),
 			},
+			// Still without `definition`, a change of `deployment_size` alone is an update in place that does
+			// not try to start the deployment.
+			{
+				Config: GetKsmlProvider() + GetFile(
+					"axual_application_deployment_ksml_runtime_setup.tf",
+					"axual_application_deployment_ksml_runtime_missing_definition_resized.tf",
+				),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(deployment, plancheck.ResourceActionUpdate)},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(deployment, "deployment_size", "L"),
+					resource.TestCheckNoResourceAttr(deployment, "definition"),
+					idUnchanged(deployment, &deploymentId),
+				),
+			},
 			{
 				Config: GetKsmlProvider() + GetFile(
 					"axual_application_deployment_ksml_runtime_setup.tf",
@@ -317,13 +333,17 @@ func TestApplicationDeploymentKSMLRuntimeResource(t *testing.T) {
 				),
 			},
 			{
-				// Back on the first KSML runtime, again by a replacement.
+				// Back on the first KSML runtime, again by a replacement. The second KSML runtime leaves the
+				// configuration in the same apply: Terraform deletes the deployment before it.
 				Config: GetKsmlProvider() + GetFile(
 					"axual_application_deployment_ksml_runtime_setup.tf",
 					"axual_application_deployment_ksml_runtime_moved_back.tf",
 				),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
-					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(deployment, plancheck.ResourceActionDestroyBeforeCreate)},
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(deployment, plancheck.ResourceActionDestroyBeforeCreate),
+						plancheck.ExpectResourceAction("axual_ksml_runtime.tf_test_ksml_runtime_2", plancheck.ResourceActionDestroy),
+					},
 				},
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttrPair(deployment, "target_id", "axual_ksml_runtime.tf_test_ksml_runtime", "id"),
@@ -331,15 +351,12 @@ func TestApplicationDeploymentKSMLRuntimeResource(t *testing.T) {
 				),
 			},
 			{
-				// The second KSML runtime is no longer targeted, so it can be deleted.
 				Config: GetKsmlProvider() + GetFile(
 					"axual_application_deployment_ksml_runtime_setup.tf",
 					"axual_application_deployment_ksml_runtime_updated.tf",
 				),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
-					PreApply: []plancheck.PlanCheck{
-						plancheck.ExpectResourceAction("axual_ksml_runtime.tf_test_ksml_runtime_2", plancheck.ResourceActionDestroy),
-					},
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(deployment, plancheck.ResourceActionUpdate)},
 				},
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttrPair(deployment, "environment", "axual_environment.tf-test-ksml-env", "id"),

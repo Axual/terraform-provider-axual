@@ -231,7 +231,7 @@ func (r *applicationDeploymentResource) Schema(ctx context.Context, req resource
 			},
 			"target_version": schema.StringAttribute{
 				// UseStateForUnknown keeps an omitted target_version on the value Read last saw.
-				MarkdownDescription: "The plugin version to deploy on the deployment target named by `target_id`. Only meaningful for a Connector deployment targeting a registered Kafka Connect cluster; omit it for legacy Axual Connect and for other deployment types - for legacy Axual Connect this value is always overwritten on read with the actually-deployed plugin version, so setting it explicitly can produce a diff that never clears. Changing this value updates the deployment in place, the same way changing `target_id` does for every type except FLINK_SQL.",
+				MarkdownDescription: "The plugin version to deploy on the deployment target named by `target_id`. Only meaningful for a Connector deployment targeting a registered Kafka Connect cluster; omit it for legacy Axual Connect and for other deployment types - for legacy Axual Connect this value is always overwritten on read with the actually-deployed plugin version, so setting it explicitly can produce a diff that never clears. Changing this value updates the deployment in place.",
 				Optional:            true,
 				Computed:            true,
 				PlanModifiers: []planmodifier.String{
@@ -690,7 +690,24 @@ func (r *applicationDeploymentResource) checkStartPrerequisites(data *Applicatio
 		)
 		return false, diags
 	}
+	if ksmlWithoutDefinition(data) {
+		addKsmlWithoutDefinitionWarning(&diags)
+		return false, diags
+	}
 	return true, diags
+}
+
+// ksmlWithoutDefinition reports a KSML deployment that has no definition yet. Platform Manager offers
+// no START for it (AXPD-13103), so asking for one only waits until the START times out.
+func ksmlWithoutDefinition(data *ApplicationDeploymentResourceData) bool {
+	return isKSML(data.Type.ValueString()) && data.Definition.ValueString() == ""
+}
+
+func addKsmlWithoutDefinitionWarning(diags *diag.Diagnostics) {
+	diags.AddWarning(
+		"KSML Application Deployment has no definition",
+		"The deployment is saved but cannot be started until `definition` is set.",
+	)
 }
 
 // clearingProblem is a value that a configuration leaves out while the deployment has it.
@@ -929,6 +946,11 @@ func (r *applicationDeploymentResource) Update(ctx context.Context, req resource
 
 	if !restartAfterUpdate {
 		tflog.Info(ctx, "Application Deployment was not running before the update, leaving it stopped")
+		return
+	}
+	// A definition cannot be removed once set, so a KSML deployment without one never ran.
+	if ksmlWithoutDefinition(&planData) {
+		addKsmlWithoutDefinitionWarning(&resp.Diagnostics)
 		return
 	}
 

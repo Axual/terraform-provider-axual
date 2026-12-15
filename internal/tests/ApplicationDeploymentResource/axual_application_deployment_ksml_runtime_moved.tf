@@ -1,4 +1,4 @@
-# A second KSML runtime: the deployment moves to it in place. Its URL is ksmlRuntimeUrl2 of
+# A second KSML runtime: the deployment is replaced to move to it. Its URL is ksmlRuntimeUrl2 of
 # test_config.yaml, or the URL of the first KSML runtime without one.
 resource "axual_ksml_runtime" "tf_test_ksml_runtime_2" {
   instance_id       = data.axual_instance.test_instance.id

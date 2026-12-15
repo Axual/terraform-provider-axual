@@ -1,15 +1,5 @@
-# The deployment is back on the first KSML runtime. The second one stays declared: Terraform deletes a
-# resource that left the configuration before it updates what depended on it, and Platform Manager
-# refuses to delete a KSML runtime that a deployment still targets.
-resource "axual_ksml_runtime" "tf_test_ksml_runtime_2" {
-  instance_id       = data.axual_instance.test_instance.id
-  cluster_id        = local.cluster_id
-  url               = local.ksml_runtime_url_2
-  name              = "tf-test-ksml-deployment-runtime-2"
-  owners            = data.axual_group.test_group.id
-  authorized_groups = [data.axual_group.test_group.id]
-}
-
+# The deployment is back on the first KSML runtime, and the second one leaves the configuration in the
+# same apply.
 resource "axual_application_deployment" "ksml_axual_application_deployment" {
   environment     = axual_environment.tf-test-ksml-env.id
   application     = axual_application.tf-test-ksml-app.id
