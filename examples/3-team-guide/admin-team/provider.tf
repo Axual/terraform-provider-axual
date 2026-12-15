@@ -2,7 +2,7 @@ terraform {
   required_providers {
     axual = {
       source  = "Axual/axual"
-      version = ">= 3.3.0" # the first release with axual_application_access_grant_decision
+      version = ">= 3.4.0" # the first release with the link attributes topic_config and application_principal
     }
   }
 }

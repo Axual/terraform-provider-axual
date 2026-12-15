@@ -111,7 +111,7 @@ func (r *applicationAccessGrantRejectionResource) Create(ctx context.Context, re
 			fmt.Sprintf(
 				"Grant '%s' was previously approved and then revoked. "+
 					"Revoked grants cannot be rejected.\n\n"+
-					"The grant is already in a terminal state - access is denied.\n"+
+					"The grant cannot change any more - access is denied.\n"+
 					"To request access again, the Application Owner must delete and recreate the grant.\n\n"+
 					"Tip: Run 'terraform state show axual_application_access_grant.<name>' to check the grant's current status.",
 				grantId))
@@ -122,7 +122,7 @@ func (r *applicationAccessGrantRejectionResource) Create(ctx context.Context, re
 			fmt.Sprintf(
 				"Grant '%s' is cancelled by the Application Owner. "+
 					"Cancelled grants cannot be rejected.\n\n"+
-					"The grant is already in a terminal state - the access request was withdrawn.\n\n"+
+					"The grant cannot change any more - the access request was withdrawn.\n\n"+
 					"Tip: Run 'terraform state show axual_application_access_grant.<name>' to check the grant's current status.",
 				grantId))
 		return

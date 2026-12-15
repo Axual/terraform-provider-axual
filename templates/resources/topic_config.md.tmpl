@@ -64,6 +64,8 @@ terraform import axual_topic_config.test_topic_config 'name:payments/dev'
 
 Import and `terraform query` leave out a field that the schema also masks. Add it to the configuration if the topic config must keep it when the schema stops masking it.
 
+Import does not read back `force`, because the API does not store it. If the configuration sets `force = true`, the first plan after the import shows one in-place update that only sets `force`. Apply it once.
+
 The topic name and the environment short name must match exactly, case included. An `import` block (Terraform 1.5 or later) takes the same IDs:
 
 ```terraform

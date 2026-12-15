@@ -86,7 +86,8 @@ terraform apply
 
 The plan says `will be imported` for each resource. Nothing is created on the platform; a principal
 and a deployment can also show an update the first time, for its private key and `autostart`, in
-the Terraform state only. After the apply, `terraform plan` says `No changes`, and the resources are
+the Terraform state only. A grant decision shows `+ decision` the first time, because the
+configuration sets it. After the apply, `terraform plan` says `No changes`, and the resources are
 managed by Terraform.
 
 ## Good to know

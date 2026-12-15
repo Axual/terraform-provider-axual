@@ -158,9 +158,11 @@ After import, `principal`, `environment`, and `application` are populated from t
 ### Connector principals (`private_key`)
 
 The API does not return the private key for security reasons, so after import `private_key` is
-`null` in state — the same as a principal created without one. Applying the same config again
-(with `private_key` set) is a no-op: the provider treats this as adopting the existing principal,
-not rotating it, so no `lifecycle { ignore_changes }` block is needed.
+`null` in state - the same as a principal created without one. The first plan after the import shows
+an in-place update that adds `private_key` (and `active`, if set) to the state. The apply does not
+send anything to the API: the provider treats this as adopting the existing principal, not rotating
+it, so the principal keeps its UID and no `lifecycle { ignore_changes }` block is needed. After that
+apply, the plan shows no changes.
 
 One trade-off follows from this: since state alone cannot distinguish "imported, never had a key
 seen" from "created without one," if you deliberately add `private_key` to a principal that was

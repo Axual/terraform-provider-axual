@@ -9,7 +9,7 @@ You must provide at least one of `name` or `short_name`. If both are specified, 
 
 ```hcl
 data "axual_environment" "frontend_developers" {
- short_name = "FE dev"
+ short_name = "fedev"
 }
 ```
 

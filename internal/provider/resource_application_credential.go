@@ -150,7 +150,7 @@ func (r *applicationCredentialResource) Create(ctx context.Context, req resource
 	applicationCredential, err := r.provider.client.CreateApplicationCredential(applicationCredentialCreateRequest)
 
 	if err != nil {
-		resp.Diagnostics.AddError("CREATE request error for application credential resource", withOrderingHint(fmt.Sprintf("Error message: %s %s", applicationCredential, err)))
+		resp.Diagnostics.AddError("CREATE request error for application credential resource", withOrderingHint(fmt.Sprintf("Error message: %s", err)))
 		return
 	}
 

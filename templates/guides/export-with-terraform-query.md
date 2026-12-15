@@ -140,7 +140,8 @@ terraform apply
 
 The plan shows the resources as `will be imported`. Nothing is created on the platform. A principal
 and a deployment can also show an update the first time: the private key and `autostart` are stored
-in the Terraform state only.
+in the Terraform state only. A grant decision shows `+ decision` (and `+ reason` for `DENIED`) the
+first time: an import doesn't read the decision from the grant, the configuration sets it.
 
 An empty `masked_key_fields` or `masked_value_fields` of a topic config is left out of the export,
 so fields masked later in Self-Service are kept. Masked fields that the topic config already has are

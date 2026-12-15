@@ -20,7 +20,7 @@ terraform {
   required_providers {
     axual = {
       source  = "axual/axual"
-      version = ">= 3.3.0" # the first release with axual_application_access_grant_decision
+      version = ">= 3.4.0" # the first release with the link attributes topic_config and application_principal
     }
   }
 }
@@ -59,7 +59,7 @@ deprecated `username` and `password` instead (see
 
 Service accounts can also authenticate with **no secret at all**, using a token from your
 own identity provider. See the
-[Service account authentication](guides/service-account-authentication) guide for that,
+[Service account authentication](guides/service-account-authentication.md) guide for that,
 and for how to move an existing configuration off a username and password.
 
 ~> **Username and password authentication is deprecated.** Earlier versions authenticated
@@ -291,7 +291,7 @@ The latest provider cannot manage these Platform Manager features. Use Self-Serv
 
 - Service accounts: Terraform cannot create them or rotate their secret. It can sign in as one and add one to a group by its uid.
 - Data classification: the confidentiality and integrity levels of a tenant, and the tenant switch that turns data classification on. `axual_topic` can set the levels of a topic.
-- Some instance settings: the support tier, Connect logging, the Connect CA certificates and the KSML provisioners.
+- Some instance settings: the support tier, Connect logging, the Connect CA certificates and, before Platform Manager 17.0.0, the KSML provisioners (from 17.0.0, use `axual_ksml_runtime`).
 - Announcements.
 - Creating a tenant.
 - One-time actions: reset consumer offsets, reset a Kafka Streams application, synchronize an environment and browse topic messages.
@@ -324,4 +324,4 @@ Some resources and attributes need a newer Platform Manager than 15.0.x. Service
 
 Get syntax highlighting, validation and auto-completion of Axual resources in IntelliJ:
 
-[IDE support (IntelliJ) guide](guides/json-schema)
+[IDE support (IntelliJ) guide](guides/json-schema.md)

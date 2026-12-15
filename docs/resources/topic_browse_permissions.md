@@ -5,9 +5,11 @@ With this resource you can configure who can browse a topic's messages in a spec
 >
 > Granular Stream browse permissions are disabled in private environments and in public environments with the authorization issuer set to "auto".
 
-Either users or groups need to be specified — both can't be empty.
+Set users, groups or both. If both are empty, the apply fails.
 
 Read more: https://docs.axual.io/axual/2026.1/self-service/topic-browse.html#controlling-permissions-to-browse-a-topic
+
+Do not put the user that Terraform logs in with in `users`. Platform Manager refuses it with "Logged in user can not be added to a permission group".
 
 ## Required Roles
 - Be part of the group owning the Stream. TENANT_ADMIN and STREAM_ADMIN are not enough.

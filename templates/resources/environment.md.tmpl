@@ -25,7 +25,11 @@ The plan shows these changes as in-place updates, but the apply fails:
 
 ```hcl
 data "axual_instance" "testInstance"{
-  short_name = "testInstance"
+  short_name = "test"
+}
+
+data "axual_group" "team" {
+  name = "Team Awesome"
 }
 ```
 
@@ -38,7 +42,7 @@ resource "axual_environment" "development" {
   visibility = "Public"
   authorization_issuer = "Auto"
   instance = data.axual_instance.testInstance.id
-  owners = axual_group.tenant_admin_group.id
+  owners = data.axual_group.team.id
 }
 ```
 

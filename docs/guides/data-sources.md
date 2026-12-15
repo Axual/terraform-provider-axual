@@ -139,7 +139,7 @@ resource "axual_instance" "test" {
 }
 ```
 
-**Available attributes:** `id`, `description`, `location`, `provider_type`, `shared`, `topic_pattern`, `group_pattern`, `transactional_pattern`, `kafka_version`, `bootstrap_urls_by_authentication`
+**Available attributes:** `id`, `name`, `description`, `location`, `provider_type`, `shared`, `topic_pattern`, `group_pattern`, `transactional_pattern`, `kafka_version`, `bootstrap_urls_by_authentication`
 
 ### axual_tenant
 
@@ -232,7 +232,7 @@ resource "axual_topic_config" "logs_in_dev" {
 }
 ```
 
-**Available attributes:** `id`, `name`, `description`, `key_type`, `key_schema`, `value_type`, `value_schema`, `owners`, `viewers`, `retention_policy`, `properties`, `tags`
+**Available attributes:** `id`, `name`, `description`, `key_type`, `key_schema`, `value_type`, `value_schema`, `owners`, `viewers`, `retention_policy`, `properties`, `tags`, `confidentiality`, `integrity`
 
 ### axual_application
 
@@ -319,8 +319,8 @@ resource "axual_application_access_grant_decision" "logs_producer_approval" {
 
 To define an `axual_connect_cluster` data source, provide `instance_id` and `cluster_id`, plus
 either the cluster's `id` or its `name`. Use it for a Kafka Connect cluster that another
-configuration or Self-Service registered; a Tenant Admin can register one with the
-[`axual_connect_cluster`](../resources/connect_cluster.md) resource. Needs Platform Manager
+configuration or Self-Service registered; a Platform Admin (a Tenant Admin on Platform Manager
+16.0.x) can register one with the [`axual_connect_cluster`](../resources/connect_cluster.md) resource. Needs Platform Manager
 16.0.0 or later:
 
 ```hcl

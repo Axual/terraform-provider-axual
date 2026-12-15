@@ -37,7 +37,7 @@ An Application Principal is a security principal (certificate or comparable) tha
 
 ### Optional
 
-- `active` (Boolean) Activation intent for Connector application principals. On **create**, the principal is activated when `active=true`. On **certificate rotation**, the rotated principal is activated when either you turn `active` on in this apply (a transition from unset/`false` to `true`) OR the principal being replaced is currently active in the live API (activation is inherited). A stale `active=true` that was already in state (no transition) does **not** force activation on rotation — it defers to live API status; toggle off/on to force it. Omitting the attribute leaves it unset (inactive intent). This attribute is **not** refreshed from the API on Read — it reflects the last value set by Terraform, not live API state. Deleting an active principal is not allowed; activate another principal first.
+- `active` (Boolean) Activation intent for Connector application principals. On **create**, the principal is activated when `active=true`. On **certificate rotation**, the rotated principal is activated when either you turn `active` on in this apply (a transition from unset/`false` to `true`) OR the principal being replaced is currently active in the live API (activation is inherited). A stale `active=true` that was already in state (no transition) does **not** force activation on rotation — it defers to live API status; toggle off/on to force it. Omitting the attribute leaves it unset (inactive intent). This attribute is **not** refreshed from the API on Read — it reflects the last value set by Terraform, not live API state. An active principal can only be deleted while the connector is undeployed; see "Deleting an active principal".
 - `application_deployment` (String) The `axual_application_deployment.<name>.id` of this application and environment. Terraform then creates the principal after the deployment. Needed only when Platform Manager wants the deployment first; don't set it when that deployment has `access_grants` with a grant that links this principal: that is a cycle. Not sent to the platform and not read back, so it is null after an import.
 - `custom` (Boolean) A boolean identifying whether we are creating a custom principal. If true, the custom principal will be stored in `principal` property. Custom principal allows an application with SASL+OAUTHBEARER to produce/consume a topic. Custom Application Principal certificate is used to authenticate your application with an IAM provider using the custom ApplicationPrincipal as Client ID
 - `private_key` (String, Sensitive) The private key of the certificate in `principal`. Required for a Connector or KSML application; Platform Manager refuses it for a Custom application. Must be an unencrypted RSA key in PKCS#8 PEM format (`-----BEGIN PRIVATE KEY-----`). If committing terraform configuration(.tf) file in version control repository, please make sure there is a secure way of providing private key for a Connector application's Application Principal. Here are best practices for handling secrets in Terraform: https://blog.gitguardian.com/how-to-handle-secrets-in-terraform/.
@@ -176,9 +176,11 @@ After import, `principal`, `environment`, and `application` are populated from t
 ### Connector principals (`private_key`)
 
 The API does not return the private key for security reasons, so after import `private_key` is
-`null` in state — the same as a principal created without one. Applying the same config again
-(with `private_key` set) is a no-op: the provider treats this as adopting the existing principal,
-not rotating it, so no `lifecycle { ignore_changes }` block is needed.
+`null` in state - the same as a principal created without one. The first plan after the import shows
+an in-place update that adds `private_key` (and `active`, if set) to the state. The apply does not
+send anything to the API: the provider treats this as adopting the existing principal, not rotating
+it, so the principal keeps its UID and no `lifecycle { ignore_changes }` block is needed. After that
+apply, the plan shows no changes.
 
 One trade-off follows from this: since state alone cannot distinguish "imported, never had a key
 seen" from "created without one," if you deliberately add `private_key` to a principal that was

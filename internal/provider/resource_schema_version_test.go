@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -84,5 +85,29 @@ func TestSchemaVersionReadDropsAGoneVersion(t *testing.T) {
 				t.Errorf("read = %v, state null = %t; expected an error and the state kept", resp.Diagnostics, resp.State.Raw.IsNull())
 			}
 		})
+	}
+}
+
+// Platform Manager drops the newline at the end of a .proto file: the plan and the read keep the body of the state.
+func TestProtobufBodyIgnoresTrailingNewline(t *testing.T) {
+	stored := "syntax = \"proto3\";\nmessage A {}\n"
+	req := planmodifier.StringRequest{StateValue: types.StringValue(stored), ConfigValue: types.StringValue(stored), PlanValue: types.StringValue(stored)}
+	resp := planmodifier.StringResponse{PlanValue: req.PlanValue}
+	sameJSONBody{}.PlanModifyString(context.Background(), req, &resp)
+	if resp.PlanValue.ValueString() != stored {
+		t.Errorf("planned %q, expected %q", resp.PlanValue.ValueString(), stored)
+	}
+
+	state := &schemaVersionResourceData{Body: types.StringValue(stored)}
+	read := &schemaVersionResourceData{Type: types.StringValue("PROTOBUF")}
+	var diags diag.Diagnostics
+	mapSchemaBody(context.Background(), state, read, "syntax = \"proto3\";\nmessage A {}", &diags)
+	if read.Body.ValueString() != stored {
+		t.Errorf("read %q, expected the state body %q", read.Body.ValueString(), stored)
+	}
+
+	mapSchemaBody(context.Background(), state, read, "syntax = \"proto3\";\nmessage B {}", &diags)
+	if read.Body.ValueString() != "syntax = \"proto3\";\nmessage B {}" {
+		t.Errorf("read %q, expected the changed body from Platform Manager", read.Body.ValueString())
 	}
 }
