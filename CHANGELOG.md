@@ -22,6 +22,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 * A KSML `axual_application_deployment` with a `target_id` and no `definition` is created on Platform Manager 17.0.0 or later, and the definition can be added in a later apply. Before, the apply failed with "Provider produced inconsistent result after apply"
+* A changed `target_id` replaces a KSML `axual_application_deployment`. Before, the apply failed on Platform Manager 17.0.0 or later with "The KSML runtime of a KSML application deployment can only be changed while it is undeployed"
 * A member of the owner Group can change `authorized_groups` of an `axual_flink_cluster`. Before, every update sent `api_token`, which only a Platform Admin may change (AXPD-12876)
 * `axual_application_principal`: when the create of a principal succeeds but a later step fails (for example the activation of a Connector principal), the principal is now saved to state, and the next apply replaces it. Before, it stayed on Platform Manager without state, and the next apply failed with a "duplicate principal" error
 * A `422` answer of Platform Manager now shows its message, for example why a Kafka Connect cluster was refused. Before, the error said only `unprocessable entity` (AXPD-12854)

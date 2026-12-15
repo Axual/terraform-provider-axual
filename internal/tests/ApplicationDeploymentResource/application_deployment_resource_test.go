@@ -32,6 +32,22 @@ func idUnchanged(resourceName string, capturedId *string) resource.TestCheckFunc
 	}
 }
 
+// idReplaced returns a check that fails unless resourceName's id differs from capturedId, and then
+// captures the new id, so later idUnchanged checks follow the replacement.
+func idReplaced(resourceName string, capturedId *string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		rs, ok := s.RootModule().Resources[resourceName]
+		if !ok {
+			return fmt.Errorf("no resource %q in state", resourceName)
+		}
+		if rs.Primary.ID == *capturedId {
+			return fmt.Errorf("resource %q was not replaced: id is still %q", resourceName, rs.Primary.ID)
+		}
+		*capturedId = rs.Primary.ID
+		return nil
+	}
+}
+
 func TestApplicationDeploymentResource(t *testing.T) {
 	var deploymentId string
 	resource.Test(t, resource.TestCase{
@@ -287,32 +303,31 @@ func TestApplicationDeploymentKSMLRuntimeResource(t *testing.T) {
 				),
 			},
 			{
-				// Another `target_id` moves the deployment to that KSML runtime in place.
+				// Another `target_id` replaces the started deployment: Platform Manager moves it only while undeployed.
 				Config: GetKsmlProvider() + GetFile(
 					"axual_application_deployment_ksml_runtime_setup.tf",
 					"axual_application_deployment_ksml_runtime_moved.tf",
 				),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
-					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(deployment, plancheck.ResourceActionUpdate)},
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(deployment, plancheck.ResourceActionDestroyBeforeCreate)},
 				},
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttrPair(deployment, "target_id", "axual_ksml_runtime.tf_test_ksml_runtime_2", "id"),
-					idUnchanged(deployment, &deploymentId),
+					idReplaced(deployment, &deploymentId),
 				),
 			},
 			{
-				// Back on the first KSML runtime, in place. The second one is still declared: dropped in this
-				// apply, Terraform would delete it before it moves the deployment.
+				// Back on the first KSML runtime, again by a replacement.
 				Config: GetKsmlProvider() + GetFile(
 					"axual_application_deployment_ksml_runtime_setup.tf",
 					"axual_application_deployment_ksml_runtime_moved_back.tf",
 				),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
-					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(deployment, plancheck.ResourceActionUpdate)},
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(deployment, plancheck.ResourceActionDestroyBeforeCreate)},
 				},
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttrPair(deployment, "target_id", "axual_ksml_runtime.tf_test_ksml_runtime", "id"),
-					idUnchanged(deployment, &deploymentId),
+					idReplaced(deployment, &deploymentId),
 				),
 			},
 			{

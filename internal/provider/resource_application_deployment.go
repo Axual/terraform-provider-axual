@@ -211,9 +211,9 @@ func (r *applicationDeploymentResource) Schema(ctx context.Context, req resource
 				// Optional and Computed: a deployment can have a target the configuration does not set
 				// (the default of a Connector, the KSML runtime the Platform Manager assigned), and
 				// UseStateForUnknown keeps an omitted `target_id` on that value.
-				// Only FLINK_SQL has to be replaced for a changed target: it rejects the change
-				// outright (AXPD-11759), while the API patches the target of the other types.
-				MarkdownDescription: "The id of the deployment target to deploy to. Required for FLINK_SQL deployments, where it must be the id of an `axual_flink_cluster` registered for the environment. From Platform Manager 17.0.0 it is also required for a new KSML deployment, where it must be the id of an `axual_ksml_runtime` that the owner group of the application may deploy to; leaving it out afterwards keeps the KSML runtime the deployment has. For a Connector, Platform Manager uses legacy Axual Connect if not specified. Changing this value replaces a FLINK_SQL Application Deployment, whose deployment target can only be set when the deployment is created; for the other types the target is updated in place. Available targets can be listed via `GET /applications/{applicationId}/deployment-targets?environmentId={environmentId}`.",
+				// FLINK_SQL and KSML are replaced for a changed target: Platform Manager moves them only
+				// while undeployed, and a started KSML deployment never gets undeployed again.
+				MarkdownDescription: "The id of the deployment target to deploy to. Required for FLINK_SQL deployments, where it must be the id of an `axual_flink_cluster` registered for the environment. From Platform Manager 17.0.0 it is also required for a new KSML deployment, where it must be the id of an `axual_ksml_runtime` that the owner group of the application may deploy to; leaving it out afterwards keeps the KSML runtime the deployment has. For a Connector, Platform Manager uses legacy Axual Connect if not specified. Changing this value replaces a FLINK_SQL or KSML Application Deployment, which Platform Manager moves to another target only while it is undeployed; for a Connector the target is updated in place. Available targets can be listed via `GET /applications/{applicationId}/deployment-targets?environmentId={environmentId}`.",
 				Optional:            true,
 				Computed:            true,
 				PlanModifiers: []planmodifier.String{
@@ -222,10 +222,10 @@ func (r *applicationDeploymentResource) Schema(ctx context.Context, req resource
 						func(ctx context.Context, req planmodifier.StringRequest, resp *stringplanmodifier.RequiresReplaceIfFuncResponse) {
 							var deploymentType types.String
 							resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("type"), &deploymentType)...)
-							resp.RequiresReplace = isFlinkSQL(deploymentType.ValueString())
+							resp.RequiresReplace = targetChangeReplaces(deploymentType.ValueString())
 						},
-						"A FLINK_SQL Application Deployment must be replaced to change its deployment target.",
-						"A FLINK_SQL Application Deployment must be replaced to change its deployment target.",
+						"A FLINK_SQL or KSML Application Deployment must be replaced to change its deployment target.",
+						"A FLINK_SQL or KSML Application Deployment must be replaced to change its deployment target.",
 					),
 				},
 			},
@@ -735,10 +735,10 @@ func refuseClearingDeployment(plan, state *ApplicationDeploymentResourceData, di
 }
 
 // deploymentIsReplaced reports a plan that creates a new deployment: another application or
-// environment, or another target of a FLINK_SQL deployment. Nothing is cleared then.
+// environment, or another target of a FLINK_SQL or KSML deployment. Nothing is cleared then.
 func deploymentIsReplaced(plan, state *ApplicationDeploymentResourceData) bool {
 	return !plan.Application.Equal(state.Application) || !plan.Environment.Equal(state.Environment) ||
-		(isFlinkSQL(state.Type.ValueString()) && !plan.TargetId.IsUnknown() && !plan.TargetId.Equal(state.TargetId))
+		(targetChangeReplaces(state.Type.ValueString()) && !plan.TargetId.IsUnknown() && !plan.TargetId.Equal(state.TargetId))
 }
 
 // isKafkaConnectTarget reports whether a Connector deployment targets a registered Kafka Connect
@@ -1314,6 +1314,10 @@ func isKSML(deploymentType string) bool {
 
 func isFlinkSQL(deploymentType string) bool {
 	return deploymentType == webclient.FlinkSQLApplicationType
+}
+
+func targetChangeReplaces(deploymentType string) bool {
+	return isFlinkSQL(deploymentType) || isKSML(deploymentType)
 }
 
 // isConnector reports whether the deployment is a Connector deployment: anything that is neither
