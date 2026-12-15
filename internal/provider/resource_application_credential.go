@@ -56,6 +56,8 @@ type applicationCredentialResourceData struct {
 	Description   types.String   `tfsdk:"description"`
 	AuthProvider  types.String   `tfsdk:"auth_provider"`
 	Types         []types.String `tfsdk:"types"`
+	// ApplicationDeployment only orders resources (a link); it is not sent.
+	ApplicationDeployment types.String `tfsdk:"application_deployment"`
 }
 
 func (r *applicationCredentialResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -119,6 +121,10 @@ func (r *applicationCredentialResource) Schema(ctx context.Context, req resource
 				Computed:            true,
 				ElementType:         types.StringType,
 			},
+			"application_deployment": linkAttribute("The `axual_application_deployment.<name>.id` of this application and environment. " +
+				"Terraform then creates the credential after the deployment: a Kafka Connect application needs its deployment first " +
+				"(Platform Manager answers \"Select a target Kafka Connect cluster first.\"). A change is an in-place update. " +
+				"Don't set it when that deployment has `access_grants` with a grant that links this credential: that is a cycle."),
 		},
 	}
 }
@@ -131,6 +137,10 @@ func (r *applicationCredentialResource) Create(ctx context.Context, req resource
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	r.checkLinks(data, applicationCredentialResourceData{}, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 	applicationCredentialCreateRequest, err := createApplicationCredentialRequestFromData(ctx, &data)
 	if err != nil {
 		resp.Diagnostics.AddError("Error creating CREATE request struct for application credential resource", fmt.Sprintf("Error message: %s", err.Error()))
@@ -140,7 +150,7 @@ func (r *applicationCredentialResource) Create(ctx context.Context, req resource
 	applicationCredential, err := r.provider.client.CreateApplicationCredential(applicationCredentialCreateRequest)
 
 	if err != nil {
-		resp.Diagnostics.AddError("CREATE request error for application credential resource", fmt.Sprintf("Error message: %s %s", applicationCredential, err))
+		resp.Diagnostics.AddError("CREATE request error for application credential resource", withOrderingHint(fmt.Sprintf("Error message: %s %s", applicationCredential, err)))
 		return
 	}
 
@@ -267,8 +277,51 @@ func (r *applicationCredentialResource) Read(ctx context.Context, req resource.R
 	resp.Diagnostics.Append(diags...)
 }
 
+// Update changes only application_deployment, which is not sent. The plan is not read as a whole:
+// types can be unknown in it.
 func (r *applicationCredentialResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	resp.Diagnostics.AddError("Client Error", "API does not allow update of application credential. Please delete and recreate the resource.")
+	var state applicationCredentialResourceData
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	var app, env, target, link types.String
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("application"), &app)...)
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("environment"), &env)...)
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("target"), &target)...)
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("application_deployment"), &link)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if !app.Equal(state.ApplicationId) || !env.Equal(state.EnvironmentId) || !target.Equal(state.Target) {
+		resp.Diagnostics.AddError("Client Error", "API does not allow update of application credential. Please delete and recreate the resource.")
+		return
+	}
+	plan := state
+	plan.ApplicationDeployment = link
+	r.checkLinks(plan, state, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+}
+
+// checkLinksInPlan checks a new or changed link in the plan when the application and environment are known.
+func (r *applicationCredentialResource) checkLinksInPlan(ctx context.Context, req resource.ModifyPlanRequest, diags *diag.Diagnostics) {
+	// Attribute by attribute: types can be unknown in the plan, and a plain list can't hold that.
+	var plan, state applicationCredentialResourceData
+	diags.Append(req.Plan.GetAttribute(ctx, path.Root("application"), &plan.ApplicationId)...)
+	diags.Append(req.Plan.GetAttribute(ctx, path.Root("environment"), &plan.EnvironmentId)...)
+	diags.Append(req.Plan.GetAttribute(ctx, path.Root("application_deployment"), &plan.ApplicationDeployment)...)
+	if !req.State.Raw.IsNull() {
+		diags.Append(req.State.GetAttribute(ctx, path.Root("application_deployment"), &state.ApplicationDeployment)...)
+	}
+	if !diags.HasError() && ownersKnown(plan.ApplicationId, plan.EnvironmentId) {
+		r.checkLinks(plan, state, diags)
+	}
+}
+
+func (r *applicationCredentialResource) checkLinks(plan, state applicationCredentialResourceData, diags *diag.Diagnostics) {
+	if id, ok := linkToCheck(plan.ApplicationDeployment, state.ApplicationDeployment); ok {
+		checkDeploymentLink(r.provider, path.Root("application_deployment"), id, plan.ApplicationId.ValueString(), plan.EnvironmentId.ValueString(), diags)
+	}
 }
 
 func (r *applicationCredentialResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
@@ -292,7 +345,7 @@ func (r *applicationCredentialResource) Delete(ctx context.Context, req resource
 
 	err := ignoreGone(r.provider.client.DeleteApplicationCredential(applicationCredentialDeleteRequest))
 	if err != nil {
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to delete application credential, got error: %s", err))
+		resp.Diagnostics.AddError("Client Error", withOrderingHint(fmt.Sprintf("Unable to delete application credential, got error: %s", err)))
 		return
 	}
 
@@ -394,10 +447,15 @@ func deriveTargetFromTypes(authTypes []webclient.AuthType) string {
 // ModifyPlan warns about a change of application, environment or target: Platform Manager cannot
 // change them, and the update fails.
 func (r *applicationCredentialResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
-	if req.Plan.Raw.IsNull() || req.State.Raw.IsNull() {
+	if req.Plan.Raw.IsNull() {
+		return
+	}
+	r.checkLinksInPlan(ctx, req, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() || req.State.Raw.IsNull() {
 		return
 	}
 	// Only these attributes: types is a plain list and cannot hold an unknown planned value.
+	same := true
 	for _, name := range []string{"application", "environment", "target"} {
 		var planned, current types.String
 		resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root(name), &planned)...)
@@ -405,10 +463,22 @@ func (r *applicationCredentialResource) ModifyPlan(ctx context.Context, req reso
 		if resp.Diagnostics.HasError() {
 			return
 		}
+		same = same && planned.Equal(current)
 		if changedKnown(planned, current) {
 			warnChangeRefused(&resp.Diagnostics, name, "an application credential", "")
 		} else if planned.IsUnknown() && !current.IsNull() && name != "target" {
 			warnParentMayChange(&resp.Diagnostics, name, "the credential", name)
 		}
+	}
+	if same {
+		// Only application_deployment can change in place, and it is not sent: the rest stays.
+		for _, name := range []string{"username", "password", "description", "clusters", "auth_provider"} {
+			var v types.String
+			resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root(name), &v)...)
+			resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root(name), v)...)
+		}
+		var list types.List
+		resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("types"), &list)...)
+		resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("types"), list)...)
 	}
 }

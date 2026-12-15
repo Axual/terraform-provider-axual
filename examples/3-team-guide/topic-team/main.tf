@@ -53,7 +53,7 @@ resource "axual_application_access_grant_decision" "log_scraper_reads_logs" {
   decision    = "APPROVED" # or "DENIED" with a reason
   # The topic config goes after the decision on destroy: a removed decision revokes its grant first,
   # and Platform Manager doesn't delete a topic config while grants are active.
-  depends_on = [axual_topic_config.logs_in_dev]
+  topic_config = axual_topic_config.logs_in_dev.id
 }
 
 
@@ -76,7 +76,7 @@ resource "axual_application_access_grant_decision" "log_scraper_reads_logs" {
 # }
 #
 # resource "axual_application_access_grant_decision" "dash_consume_from_logs_in_dev" {
-#   grant_id   = axual_application_access_grant.dash_consume_from_logs_in_dev.id
-#   decision   = "APPROVED"
-#   depends_on = [axual_topic_config.logs_in_dev]
+#   grant_id     = axual_application_access_grant.dash_consume_from_logs_in_dev.id
+#   decision     = "APPROVED"
+#   topic_config = axual_topic_config.logs_in_dev.id
 # }

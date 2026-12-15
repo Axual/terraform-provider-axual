@@ -45,14 +45,12 @@ resource "axual_topic_config" "tf-ksml-topic-config" {
 }
 
 resource "axual_application_access_grant" "tf-test-ksml-application-access-grant" {
-  application = axual_application.tf-test-ksml-app.id
-  topic       = axual_topic.tf-test-ksml-topic.id
-  environment = axual_environment.tf-test-ksml-env.id
-  access_type = "CONSUMER"
-  depends_on = [
-    axual_application_principal.ksml_axual_application_principal,
-    axual_topic_config.tf-ksml-topic-config
-  ]
+  application           = axual_application.tf-test-ksml-app.id
+  topic                 = axual_topic.tf-test-ksml-topic.id
+  environment           = axual_environment.tf-test-ksml-env.id
+  access_type           = "CONSUMER"
+  application_principal = axual_application_principal.ksml_axual_application_principal.id
+  topic_config          = axual_topic_config.tf-ksml-topic-config.id
 }
 
 resource "axual_application_access_grant_decision" "tf-test-ksml-application-access-grant-approval" {

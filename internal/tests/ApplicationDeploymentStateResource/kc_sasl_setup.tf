@@ -64,18 +64,19 @@ resource "axual_application_deployment" "kc_sasl" {
 }
 
 resource "axual_application_credential" "kc_sasl" {
-  environment = axual_environment.kc_sasl.id
-  application = axual_application.kc_sasl.id
-  target      = "KAFKA"
-  depends_on  = [axual_application_deployment.kc_sasl]
+  environment            = axual_environment.kc_sasl.id
+  application            = axual_application.kc_sasl.id
+  target                 = "KAFKA"
+  application_deployment = axual_application_deployment.kc_sasl.id
 }
 
 resource "axual_application_access_grant" "kc_sasl" {
-  application = axual_application.kc_sasl.id
-  topic       = axual_topic.kc_sasl.id
-  environment = axual_environment.kc_sasl.id
-  access_type = "CONSUMER"
-  depends_on  = [axual_topic_config.kc_sasl, axual_application_credential.kc_sasl]
+  application            = axual_application.kc_sasl.id
+  topic                  = axual_topic.kc_sasl.id
+  environment            = axual_environment.kc_sasl.id
+  access_type            = "CONSUMER"
+  topic_config           = axual_topic_config.kc_sasl.id
+  application_credential = axual_application_credential.kc_sasl.id
 }
 
 resource "axual_application_access_grant_decision" "kc_sasl" {

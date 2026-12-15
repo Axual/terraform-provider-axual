@@ -3,7 +3,5 @@ resource "axual_application_deployment" "ksml_axual_application_deployment" {
   application     = axual_application.tf-test-ksml-app.id
   deployment_size = "M"
   restart_policy  = "on_exit"
-  depends_on = [
-    axual_application_access_grant_decision.tf-test-ksml-application-access-grant-approval,
-  ]
+  access_grants   = [axual_application_access_grant_decision.tf-test-ksml-application-access-grant-approval.grant_id]
 }

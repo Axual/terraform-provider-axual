@@ -101,10 +101,11 @@ func TestApplicationDeploymentResource(t *testing.T) {
 				),
 			},
 			{
-				ResourceName:      "axual_application_deployment.connector_axual_application_deployment",
-				ImportState:       true,
-				ImportStateVerify: true,
-				Config:            GetProvider() + GetFile("axual_application_deployment_updated.tf"),
+				ResourceName:            "axual_application_deployment.connector_axual_application_deployment",
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"access_grants"}, // not read back
+				Config:                  GetProvider() + GetFile("axual_application_deployment_updated.tf"),
 			},
 			{
 				Config: GetProvider() + GetFile(
@@ -183,10 +184,11 @@ func TestApplicationDeploymentKSMLResource(t *testing.T) {
 				),
 			},
 			{
-				ResourceName:      "axual_application_deployment.ksml_axual_application_deployment",
-				ImportState:       true,
-				ImportStateVerify: true,
-				Config:            GetProvider() + GetFile("axual_application_deployment_ksml_updated.tf"),
+				ResourceName:            "axual_application_deployment.ksml_axual_application_deployment",
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"access_grants"}, // not read back
+				Config:                  GetProvider() + GetFile("axual_application_deployment_ksml_updated.tf"),
 			},
 			{
 				// To ensure cleanup if one of the test cases had an error
@@ -483,10 +485,11 @@ func TestApplicationDeploymentFlinkResource(t *testing.T) {
 				),
 			},
 			{
-				ResourceName:      "axual_application_deployment.flink_axual_application_deployment",
-				ImportState:       true,
-				ImportStateVerify: true,
-				Config:            GetProvider() + GetFile("axual_application_deployment_flink_generate_tables_unset.tf"),
+				ResourceName:            "axual_application_deployment.flink_axual_application_deployment",
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"access_grants"}, // not read back
+				Config:                  GetProvider() + GetFile("axual_application_deployment_flink_generate_tables_unset.tf"),
 			},
 			{
 				// To ensure cleanup if one of the test cases had an error

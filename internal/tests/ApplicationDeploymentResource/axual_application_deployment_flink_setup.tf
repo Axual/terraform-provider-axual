@@ -68,14 +68,12 @@ resource "axual_topic_config" "tf-flink-topic-config" {
 }
 
 resource "axual_application_access_grant" "tf-test-flink-application-access-grant" {
-  application = axual_application.tf-test-flink-app.id
-  topic       = axual_topic.tf-test-flink-topic.id
-  environment = axual_environment.tf-test-flink-env.id
-  access_type = "CONSUMER"
-  depends_on = [
-    axual_application_credential.flink_axual_application_credential,
-    axual_topic_config.tf-flink-topic-config
-  ]
+  application            = axual_application.tf-test-flink-app.id
+  topic                  = axual_topic.tf-test-flink-topic.id
+  environment            = axual_environment.tf-test-flink-env.id
+  access_type            = "CONSUMER"
+  application_credential = axual_application_credential.flink_axual_application_credential.id
+  topic_config           = axual_topic_config.tf-flink-topic-config.id
 }
 
 resource "axual_application_access_grant_decision" "tf-test-flink-application-access-grant-approval" {
@@ -112,14 +110,12 @@ resource "axual_topic_config" "tf-flink-topic-out-config" {
 # PRODUCER grant: with generate_tables_sql = true the platform generates the table DDL from the
 # approved grants, so a topic without a grant has no table to select from or insert into.
 resource "axual_application_access_grant" "tf-test-flink-application-access-grant-out" {
-  application = axual_application.tf-test-flink-app.id
-  topic       = axual_topic.tf-test-flink-topic-out.id
-  environment = axual_environment.tf-test-flink-env.id
-  access_type = "PRODUCER"
-  depends_on = [
-    axual_application_credential.flink_axual_application_credential,
-    axual_topic_config.tf-flink-topic-out-config
-  ]
+  application            = axual_application.tf-test-flink-app.id
+  topic                  = axual_topic.tf-test-flink-topic-out.id
+  environment            = axual_environment.tf-test-flink-env.id
+  access_type            = "PRODUCER"
+  application_credential = axual_application_credential.flink_axual_application_credential.id
+  topic_config           = axual_topic_config.tf-flink-topic-out-config.id
 }
 
 resource "axual_application_access_grant_decision" "tf-test-flink-application-access-grant-approval-out" {
