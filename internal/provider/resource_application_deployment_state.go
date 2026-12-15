@@ -454,7 +454,8 @@ func resetConnector(ctx context.Context, client *webclient.Client, id string) (s
 			return "", sendReset(ctx, client, id)
 		}
 		if strings.EqualFold(state, connectorStateFailed) {
-			// A failed connector stays Failed after STOP, so waiting for RESET does not help.
+			// Platform Manager 16.0.0 and older leave a failed connector Failed after STOP and offer no RESET
+			// for it, so waiting does not help. Later versions delete it on STOP, or offer RESET.
 			break
 		}
 		if !status.Links.Has(webclient.RelStop) && status.Links.Has(webclient.RelStart) && status.ConnectorState.State != "Stopped" {
@@ -464,9 +465,9 @@ func resetConnector(ctx context.Context, client *webclient.Client, id string) (s
 		time.Sleep(resetWaitDelay)
 	}
 	if strings.EqualFold(state, connectorStateFailed) {
-		return fmt.Sprintf("Application Deployment %s could not be reset: its connector is Failed and Platform Manager "+
-			"does not offer RESET. Deleting its principal can fail. Restart the connector, or delete the deployment "+
-			"in the Self-Service UI, then apply again.", id), nil
+		return fmt.Sprintf("Application Deployment %s could not be reset: its connector is Failed and this Platform Manager "+
+			"version does not offer RESET for it. Deleting its principal can fail. Restart the connector, or delete the "+
+			"deployment in the Self-Service UI, then apply again.", id), nil
 	}
 	if state == "" {
 		state = "unknown"
