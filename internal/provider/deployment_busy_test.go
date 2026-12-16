@@ -15,11 +15,13 @@ import (
 )
 
 // busyPM is a fake Platform Manager where another action holds the deployment: the next busyFor
-// writes answer 409, and when the hold ends the deployment takes the state heldTo, if set.
+// writes answer 409, the deployment is in the state during while it is held (if set), and when the
+// hold ends it takes the state heldTo (if set).
 type busyPM struct {
 	mu      sync.Mutex
-	state   string // Stopped or Running
+	state   string // Stopped, Stopping or Running
 	busyFor int
+	during  string
 	heldTo  string
 	actions []string
 	deleted bool
@@ -29,7 +31,7 @@ func (f *busyPM) handler(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/status") {
-		rel := map[string]string{"Stopped": "start", "Running": "stop"}[f.state]
+		rel := map[string]string{"Stopped": "start", "Stopping": "logs", "Running": "stop"}[f.state]
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"connectorState": map[string]any{"state": f.state},
 			"_links":         map[string]any{rel: map[string]string{"href": "http://pm/" + rel}},
@@ -43,6 +45,9 @@ func (f *busyPM) handler(w http.ResponseWriter, r *http.Request) {
 	f.actions = append(f.actions, action)
 	if f.busyFor > 0 {
 		f.busyFor--
+		if f.during != "" {
+			f.state = f.during
+		}
 		if f.busyFor == 0 && f.heldTo != "" {
 			f.state = f.heldTo
 		}
@@ -107,6 +112,20 @@ func TestStartIsDoneWhenTheHeldStartRan(t *testing.T) {
 	}
 	if !equalActions(fake.sent(), "START", "START") {
 		t.Errorf("actions = %v, expected the two STARTs that got 409", fake.sent())
+	}
+}
+
+// When the action that held the deployment was a STOP, the deployment reports Stopping, with links
+// but no start link. That is not a START that went through, so the START is sent again.
+func TestStartIsSentAgainWhenTheHeldActionWasAStop(t *testing.T) {
+	fake := &busyPM{state: "Stopped", busyFor: 2, during: "Stopping", heldTo: "Stopped"}
+	client := newBusyPM(t, fake)
+
+	if err := startApplicationDeployment(context.Background(), client, "d1", connectorApplicationType, time.Millisecond); err != nil {
+		t.Fatalf("start error = %v, expected none", err)
+	}
+	if fake.state != "Running" || !equalActions(fake.sent(), "START", "START", "START") {
+		t.Errorf("state %s after %v, expected Running after three STARTs", fake.state, fake.sent())
 	}
 }
 

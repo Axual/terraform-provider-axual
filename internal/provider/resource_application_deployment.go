@@ -1621,10 +1621,12 @@ func startApplicationDeployment(ctx context.Context, client *webclient.Client, i
 	}
 
 	// A START that is still running in Platform Manager (its answer timed out, or the other try got
-	// a 409) is done once the deployment runs or no longer offers the start action.
+	// a 409) is done once the deployment is up: it offers STOP, or reports Running or Starting. A
+	// Stopping deployment offers no start either, but there the action that held it was a STOP.
 	started := func() bool {
 		current, err := getDeploymentStatus(ctx, client, id)
-		return err == nil && (isDeploymentRunning(deploymentType, current) || (len(current.Links) > 0 && startActionFor(current) == ""))
+		return err == nil && (current.Links.Has(webclient.RelStop) ||
+			mapLiveStatus(liveDeploymentStatus(deploymentType, current)) == deploymentStateRunning)
 	}
 	err = sendAction(ctx, id, action, startAttempts, retryDelay, func(error) bool { return true }, started, func() error {
 		return operateDeployment(client, id, action)
