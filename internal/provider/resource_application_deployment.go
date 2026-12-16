@@ -255,7 +255,7 @@ func (r *applicationDeploymentResource) Schema(ctx context.Context, req resource
 				},
 			},
 			"autostart": schema.BoolAttribute{
-				MarkdownDescription: "Whether this resource starts the deployment. Defaults to `true`: the deployment is created only after an approved `axual_application_access_grant` and an Application Principal or Credential exist, and it is started on create and after every update. " +
+				MarkdownDescription: "Whether this resource starts the deployment. Defaults to `true`: the deployment is created only after an approved `axual_application_access_grant` and an Application Principal or Credential exist, and it is started on create and after every update, unless it cannot start yet: a Connector without `configs` or a KSML deployment without `definition` stays stopped, and the apply warns. " +
 					"Set it to `false` to only store the deployment target and configs, the same way the Self-Service UI does when a deployment target is confirmed. The deployment is then created before the principal or credential and is not started; an `axual_application_deployment_state` resource starts and stops it. " +
 					"`false` is required for a Connector on a registered Kafka Connect cluster (`target_id` set), on MTLS and SASL_SCRAM clusters alike. A legacy Axual Connect Connector supports both values. " +
 					"With `false`, an update that has to stop the deployment starts it again only if it was running before. Changing only this value changes nothing on the platform.",
@@ -695,8 +695,11 @@ func (r *applicationDeploymentResource) checkStartPrerequisites(data *Applicatio
 	return true, diags
 }
 
+// connectorWithoutConfigs reports a Connector with neither configs nor secret configs. Platform Manager
+// stores secrets as config rows, so a Connector with only secrets still offers START.
 func connectorWithoutConfigs(data *ApplicationDeploymentResourceData) bool {
-	return isConnector(data.Type.ValueString()) && countConfigs(data.Configs) == 0
+	return isConnector(data.Type.ValueString()) && countConfigs(data.Configs) == 0 &&
+		len(data.SecretConfigKeys.Elements()) == 0
 }
 
 func addConnectorWithoutConfigsWarning(diags *diag.Diagnostics) {
