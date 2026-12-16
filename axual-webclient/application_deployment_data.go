@@ -81,9 +81,8 @@ type ApplicationDeploymentCreateRequest struct {
 }
 
 // ApplicationDeploymentUpdateRequest is the PATCH body. TargetId/TargetVersion are omitted when
-// empty: the PATCH accepts a target change for Connector, KSML and Custom deployments, while
-// FLINK_SQL rejects one outright (AXPD-11759) and is replaced instead, so its target never reaches
-// this path.
+// empty. The provider sends a target change only for a Connector: FLINK_SQL and KSML deployments
+// are replaced instead, so their target never reaches this path.
 type ApplicationDeploymentUpdateRequest struct {
 	Configs       map[string]string `json:"configs"`
 	TargetId      string            `json:"targetId,omitempty"`

@@ -48,6 +48,10 @@ type fakeConnector struct {
 	stopFails              int
 	stopFailsAfterApplying bool
 	stopFailStatus         int // the status of a failing STOP; 500 when not set
+	// busyFor is how many actions answer 409 because another action holds the deployment; when the
+	// hold ends the connector takes the state heldTo.
+	busyFor int
+	heldTo  string
 }
 
 func (f *fakeConnector) links() map[string]webclient.Link {
@@ -122,6 +126,14 @@ func (f *fakeConnector) handler(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/operation"):
 		action := r.URL.Query().Get("action")
 		f.actions = append(f.actions, action)
+		if f.busyFor > 0 {
+			if f.busyFor--; f.busyFor == 0 {
+				f.state = f.heldTo
+			}
+			w.WriteHeader(http.StatusConflict)
+			_, _ = fmt.Fprint(w, `{"detail":"Another action on this application deployment is still running.","status":409}`)
+			return
+		}
 		if action == "STOP" && f.stopFails > 0 {
 			f.stopFails--
 			if f.stopFailsAfterApplying {
@@ -715,6 +727,21 @@ func TestStateResourceStopOfAFailedConnectorThatIsDeleted(t *testing.T) {
 	}
 	if !equalActions(fake.sent(), "STOP") {
 		t.Errorf("actions = %v, expected STOP only", fake.sent())
+	}
+}
+
+// A destroy while another START holds the connector waits for it, then stops and resets it.
+func TestStateResourceDeleteWaitsWhileAnotherActionRuns(t *testing.T) {
+	fake := &fakeConnector{state: "Stopped", busyFor: 2, heldTo: "Running"}
+	r := newStateResourceAgainst(t, fake)
+	t.Cleanup(shorten(&busyDelay))
+
+	warning, err := r.resetAfterStop(context.Background(), "dep1")
+	if err != nil || warning != "" {
+		t.Fatalf("delete error = %v, warning = %q, expected neither", err, warning)
+	}
+	if !equalActions(fake.sent(), "RESET", "RESET", "STOP", "RESET") || fake.state != "Undeployed" {
+		t.Errorf("actions = %v, state %s, expected RESET, RESET, STOP, RESET and Undeployed", fake.sent(), fake.state)
 	}
 }
 

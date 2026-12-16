@@ -543,6 +543,16 @@ func TestRefuseClearingDeployment(t *testing.T) {
 	if !deploymentIsReplaced(&plan, &flink) {
 		t.Error("another target of a FLINK_SQL deployment replaces it")
 	}
+
+	ksml := ApplicationDeploymentResourceData{
+		Application: types.StringValue("app1"), Environment: types.StringValue("env1"), Type: types.StringValue("Ksml"),
+		Configs: types.MapNull(types.StringType), Definition: types.StringValue("pipelines: {}"), TargetId: types.StringValue("k1"),
+	}
+	plan = ksml
+	plan.TargetId = types.StringValue("k2")
+	if !deploymentIsReplaced(&plan, &ksml) {
+		t.Error("another target of a KSML deployment replaces it")
+	}
 }
 
 // An imported deployment on a Kafka Connect cluster gets autostart = false, the only value allowed
