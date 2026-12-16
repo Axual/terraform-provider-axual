@@ -189,7 +189,7 @@ func (r *applicationDeploymentResource) Schema(ctx context.Context, req resource
 				ElementType:         types.StringType,
 			},
 			"definition": schema.StringAttribute{
-				MarkdownDescription: "KSML definition for Application Deployment. Required for KSML deployments. Once set, it cannot be left out.",
+				MarkdownDescription: "KSML definition for Application Deployment. A KSML deployment needs it to start. On Platform Manager 17.0.0 or later, a KSML deployment with a `target_id` can be created without it and get it in a later apply. Once set, it cannot be left out.",
 				Optional:            true,
 			},
 			"deployment_size": schema.StringAttribute{
@@ -211,9 +211,10 @@ func (r *applicationDeploymentResource) Schema(ctx context.Context, req resource
 				// Optional and Computed: a deployment can have a target the configuration does not set
 				// (the default of a Connector, the KSML runtime the Platform Manager assigned), and
 				// UseStateForUnknown keeps an omitted `target_id` on that value.
-				// Only FLINK_SQL has to be replaced for a changed target: it rejects the change
-				// outright (AXPD-11759), while the API patches the target of the other types.
-				MarkdownDescription: "The id of the deployment target to deploy to. Required for FLINK_SQL deployments, where it must be the id of an `axual_flink_cluster` registered for the environment. From Platform Manager 17.0.0 it is also required for a new KSML deployment, where it must be the id of an `axual_ksml_runtime` that the owner group of the application may deploy to; leaving it out afterwards keeps the KSML runtime the deployment has. For a Connector, Platform Manager uses legacy Axual Connect if not specified. Changing this value replaces a FLINK_SQL Application Deployment, whose deployment target can only be set when the deployment is created; for the other types the target is updated in place. Available targets can be listed via `GET /applications/{applicationId}/deployment-targets?environmentId={environmentId}`.",
+				// FLINK_SQL and KSML are replaced for a changed target. FLINK_SQL: before 17.0.0 the target is
+				// set only on create; from 17.0.0 it moves only while undeployed (AXPD-11759). KSML moves only
+				// while undeployed, and a started KSML deployment never gets undeployed again.
+				MarkdownDescription: "The id of the deployment target to deploy to. Required for FLINK_SQL deployments, where it must be the id of an `axual_flink_cluster` registered for the environment. From Platform Manager 17.0.0 it is also required for a new KSML deployment, where it must be the id of an `axual_ksml_runtime` that the owner group of the application may deploy to; leaving it out afterwards keeps the KSML runtime the deployment has. For a Connector, Platform Manager uses legacy Axual Connect if not specified. Changing this value replaces a FLINK_SQL or KSML Application Deployment. Before Platform Manager 17.0.0 the target of a FLINK_SQL deployment can only be set when it is created, and from 17.0.0 Platform Manager moves it only while it is undeployed. A KSML deployment is moved only while it is undeployed, and a started one is never undeployed again. For a Connector the target is updated in place. Available targets can be listed via `GET /applications/{applicationId}/deployment-targets?environmentId={environmentId}`.",
 				Optional:            true,
 				Computed:            true,
 				PlanModifiers: []planmodifier.String{
@@ -222,16 +223,16 @@ func (r *applicationDeploymentResource) Schema(ctx context.Context, req resource
 						func(ctx context.Context, req planmodifier.StringRequest, resp *stringplanmodifier.RequiresReplaceIfFuncResponse) {
 							var deploymentType types.String
 							resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("type"), &deploymentType)...)
-							resp.RequiresReplace = isFlinkSQL(deploymentType.ValueString())
+							resp.RequiresReplace = targetChangeReplaces(deploymentType.ValueString())
 						},
-						"A FLINK_SQL Application Deployment must be replaced to change its deployment target.",
-						"A FLINK_SQL Application Deployment must be replaced to change its deployment target.",
+						"A FLINK_SQL or KSML Application Deployment must be replaced to change its deployment target.",
+						"A FLINK_SQL or KSML Application Deployment must be replaced to change its deployment target.",
 					),
 				},
 			},
 			"target_version": schema.StringAttribute{
 				// UseStateForUnknown keeps an omitted target_version on the value Read last saw.
-				MarkdownDescription: "The plugin version to deploy on the deployment target named by `target_id`. Only meaningful for a Connector deployment targeting a registered Kafka Connect cluster; omit it for legacy Axual Connect and for other deployment types - for legacy Axual Connect this value is always overwritten on read with the actually-deployed plugin version, so setting it explicitly can produce a diff that never clears. Changing this value updates the deployment in place, the same way changing `target_id` does for every type except FLINK_SQL.",
+				MarkdownDescription: "The plugin version to deploy on the deployment target named by `target_id`. Only meaningful for a Connector deployment targeting a registered Kafka Connect cluster; omit it for legacy Axual Connect and for other deployment types - for legacy Axual Connect this value is always overwritten on read with the actually-deployed plugin version, so setting it explicitly can produce a diff that never clears. Changing this value updates the deployment in place.",
 				Optional:            true,
 				Computed:            true,
 				PlanModifiers: []planmodifier.String{
@@ -690,7 +691,24 @@ func (r *applicationDeploymentResource) checkStartPrerequisites(data *Applicatio
 		)
 		return false, diags
 	}
+	if ksmlWithoutDefinition(data) {
+		addKsmlWithoutDefinitionWarning(&diags)
+		return false, diags
+	}
 	return true, diags
+}
+
+// ksmlWithoutDefinition reports a KSML deployment that has no definition yet. Platform Manager offers
+// no START for it (AXPD-13103), so asking for one only waits until the START times out.
+func ksmlWithoutDefinition(data *ApplicationDeploymentResourceData) bool {
+	return isKSML(data.Type.ValueString()) && data.Definition.ValueString() == ""
+}
+
+func addKsmlWithoutDefinitionWarning(diags *diag.Diagnostics) {
+	diags.AddWarning(
+		"KSML Application Deployment has no definition",
+		"The deployment is saved but cannot be started until `definition` is set.",
+	)
 }
 
 // clearingProblem is a value that a configuration leaves out while the deployment has it.
@@ -735,10 +753,10 @@ func refuseClearingDeployment(plan, state *ApplicationDeploymentResourceData, di
 }
 
 // deploymentIsReplaced reports a plan that creates a new deployment: another application or
-// environment, or another target of a FLINK_SQL deployment. Nothing is cleared then.
+// environment, or another target of a FLINK_SQL or KSML deployment. Nothing is cleared then.
 func deploymentIsReplaced(plan, state *ApplicationDeploymentResourceData) bool {
 	return !plan.Application.Equal(state.Application) || !plan.Environment.Equal(state.Environment) ||
-		(isFlinkSQL(state.Type.ValueString()) && !plan.TargetId.IsUnknown() && !plan.TargetId.Equal(state.TargetId))
+		(targetChangeReplaces(state.Type.ValueString()) && !plan.TargetId.IsUnknown() && !plan.TargetId.Equal(state.TargetId))
 }
 
 // isKafkaConnectTarget reports whether a Connector deployment targets a registered Kafka Connect
@@ -929,6 +947,11 @@ func (r *applicationDeploymentResource) Update(ctx context.Context, req resource
 
 	if !restartAfterUpdate {
 		tflog.Info(ctx, "Application Deployment was not running before the update, leaving it stopped")
+		return
+	}
+	// A definition cannot be removed once set, so a KSML deployment without one never ran.
+	if ksmlWithoutDefinition(&planData) {
+		addKsmlWithoutDefinitionWarning(&resp.Diagnostics)
 		return
 	}
 
@@ -1208,6 +1231,7 @@ func mapResponseConfigsToData(ctx context.Context, data *ApplicationDeploymentRe
 	data.SecretConfigKeys = stringSetValue(secretKeys)
 
 	var ksmlDefinition, ksmlDeploymentSize, ksmlRestartPolicy string
+	hasKsmlDefinition := false
 	var flinkSql, flinkTaskSize string
 	var flinkGenerateTablesSql *bool
 
@@ -1216,6 +1240,7 @@ func mapResponseConfigsToData(ctx context.Context, data *ApplicationDeploymentRe
 		switch config.ConfigKey {
 		case "ksml_definition":
 			ksmlDefinition = config.ConfigValue
+			hasKsmlDefinition = true
 		case "ksml_deployment_size":
 			ksmlDeploymentSize = config.ConfigValue
 		case "ksml_restart_policy":
@@ -1239,7 +1264,12 @@ func mapResponseConfigsToData(ctx context.Context, data *ApplicationDeploymentRe
 
 	if isKSML(deploymentType) {
 		data.Type = types.StringValue("Ksml")
-		data.Definition = types.StringValue(ksmlDefinition)
+		// Platform Manager 17.0.0 creates a KSML deployment without a definition; it is added later.
+		if hasKsmlDefinition {
+			data.Definition = types.StringValue(ksmlDefinition)
+		} else {
+			data.Definition = types.StringNull()
+		}
 		if ksmlDeploymentSize != "" {
 			data.DeploymentSize = types.StringValue(ksmlDeploymentSize)
 		} else {
@@ -1307,6 +1337,10 @@ func isKSML(deploymentType string) bool {
 
 func isFlinkSQL(deploymentType string) bool {
 	return deploymentType == webclient.FlinkSQLApplicationType
+}
+
+func targetChangeReplaces(deploymentType string) bool {
+	return isFlinkSQL(deploymentType) || isKSML(deploymentType)
 }
 
 // isConnector reports whether the deployment is a Connector deployment: anything that is neither
