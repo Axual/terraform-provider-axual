@@ -684,11 +684,8 @@ func (r *applicationDeploymentResource) checkStartPrerequisites(data *Applicatio
 	// Registering a Connector deployment target and adding the configs later is a supported flow
 	// (ConnectorDeploymentManager.validateConfig returns early on empty configs), so this only
 	// warns: the deployment is created but offers no START action until `configs` are set.
-	if isConnector(data.Type.ValueString()) && countConfigs(data.Configs) == 0 {
-		diags.AddWarning(
-			"Connector Application Deployment has no configs",
-			"The deployment is created but cannot be started until `configs` are set.",
-		)
+	if connectorWithoutConfigs(data) {
+		addConnectorWithoutConfigsWarning(&diags)
 		return false, diags
 	}
 	if ksmlWithoutDefinition(data) {
@@ -696,6 +693,17 @@ func (r *applicationDeploymentResource) checkStartPrerequisites(data *Applicatio
 		return false, diags
 	}
 	return true, diags
+}
+
+func connectorWithoutConfigs(data *ApplicationDeploymentResourceData) bool {
+	return isConnector(data.Type.ValueString()) && countConfigs(data.Configs) == 0
+}
+
+func addConnectorWithoutConfigsWarning(diags *diag.Diagnostics) {
+	diags.AddWarning(
+		"Connector Application Deployment has no configs",
+		"The deployment is saved but cannot be started until `configs` are set.",
+	)
 }
 
 // ksmlWithoutDefinition reports a KSML deployment that has no definition yet. Platform Manager offers
@@ -952,6 +960,11 @@ func (r *applicationDeploymentResource) Update(ctx context.Context, req resource
 	// A definition cannot be removed once set, so a KSML deployment without one never ran.
 	if ksmlWithoutDefinition(&planData) {
 		addKsmlWithoutDefinitionWarning(&resp.Diagnostics)
+		return
+	}
+	// `configs = {}` removes all configs, so the connector stays stopped: Platform Manager offers no START.
+	if connectorWithoutConfigs(&planData) {
+		addConnectorWithoutConfigsWarning(&resp.Diagnostics)
 		return
 	}
 

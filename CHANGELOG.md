@@ -21,6 +21,7 @@ All notable changes to this project will be documented in this file.
 * `axual_ksml_runtime`: register one or more KSML runtimes on an Instance-Cluster, with `owners` and `authorized_groups` (Platform Manager 17.0.0 or later). With no authorized Groups, no Group can deploy, the owner included. Registering and deleting one, and changing its owner, description, url or schema registries, needs a Platform Admin (AXPD-12876)
 
 ### Fixed
+* A Connector `axual_application_deployment` whose configs are all removed with `configs = {}` is updated and stays stopped: the apply warns. Before, the apply tried to start it and failed with "the API does not offer a START or RESUME action"
 * A KSML `axual_application_deployment` with a `target_id` and no `definition` is created on Platform Manager 17.0.0 or later, and the definition can be added in a later apply. It is not started until the definition is set: the apply warns. Before, the apply failed with "Provider produced inconsistent result after apply"
 * A changed `target_id` replaces a KSML `axual_application_deployment`. Before, the apply failed on Platform Manager 17.0.0 or later with "The KSML runtime of a KSML application deployment can only be changed while it is undeployed"
 * A member of the owner Group can change `authorized_groups` of an `axual_flink_cluster`. Before, every update sent `api_token`, which only a Platform Admin may change (AXPD-12876)
