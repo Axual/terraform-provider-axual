@@ -600,3 +600,35 @@ func TestEmptyConfigsRemoveAll(t *testing.T) {
 		t.Errorf("configs = %v, expected null", unset.Configs)
 	}
 }
+
+// TestConnectorWithoutConfigs asserts that a Connector with only secret configs is not treated as
+// one without configs: Platform Manager stores secrets as config rows and still offers START.
+func TestConnectorWithoutConfigs(t *testing.T) {
+	configs := types.MapValueMust(types.StringType, map[string]attr.Value{"topics": types.StringValue("t")})
+	noConfigs := types.MapValueMust(types.StringType, map[string]attr.Value{})
+	tests := []struct {
+		name           string
+		deploymentType string
+		configs        types.Map
+		secretKeys     types.Set
+		expected       bool
+	}{
+		{name: "no configs and no secrets", deploymentType: "Connector", configs: noConfigs, secretKeys: stringSetValue(nil), expected: true},
+		{name: "null configs and null secrets", deploymentType: "Connector", configs: types.MapNull(types.StringType), secretKeys: types.SetNull(types.StringType), expected: true},
+		{name: "only secrets", deploymentType: "Connector", configs: noConfigs, secretKeys: stringSetValue([]string{"password"}), expected: false},
+		{name: "only configs", deploymentType: "Connector", configs: configs, secretKeys: stringSetValue(nil), expected: false},
+		{name: "KSML without configs", deploymentType: "Ksml", configs: noConfigs, secretKeys: stringSetValue(nil), expected: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data := &ApplicationDeploymentResourceData{
+				Type:             types.StringValue(tt.deploymentType),
+				Configs:          tt.configs,
+				SecretConfigKeys: tt.secretKeys,
+			}
+			if got := connectorWithoutConfigs(data); got != tt.expected {
+				t.Errorf("connectorWithoutConfigs() = %v, want %v", got, tt.expected)
+			}
+		})
+	}
+}

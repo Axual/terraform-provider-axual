@@ -135,12 +135,30 @@ func TestApplicationDeploymentResource(t *testing.T) {
 					CheckBodyMatchesFile("axual_application_principal.connector_axual_application_principal", "private_key", CertPath("connector_cert_rotated.key")),
 				),
 			},
+			// `configs = {}` removes all configs of the running connector. A Connector without configs
+			// cannot be started, so the update leaves it stopped and only warns.
+			{
+				SkipFunc: SkipStepBefore(16, 0, "removing all configs with configs = {}"),
+				Config: GetProvider() + GetFile(
+					"axual_application_deployment_setup.tf",
+					"axual_application_deployment_configs_removed.tf",
+				),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction("axual_application_deployment.connector_axual_application_deployment", plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("axual_application_deployment.connector_axual_application_deployment", "configs.%", "0"),
+					idUnchanged("axual_application_deployment.connector_axual_application_deployment", &deploymentId),
+				),
+			},
 			{
 				// To ensure cleanup if one of the test cases had an error
 				Destroy: true,
 				Config: GetProvider() + GetFile(
 					"axual_application_deployment_setup.tf",
-					"axual_application_deployment_cert_rotated.tf",
+					"axual_application_deployment_configs_removed.tf",
 				),
 			},
 		},
