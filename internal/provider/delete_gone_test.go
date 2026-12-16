@@ -44,10 +44,10 @@ func TestIsGone(t *testing.T) {
 	}
 }
 
-func TestDeleteRetriesAConflict(t *testing.T) {
-	t.Cleanup(shorten(&conflictDelay))
+func TestWhileBusyRetriesAConflict(t *testing.T) {
+	t.Cleanup(shorten(&busyDelay))
 	calls := 0
-	err := deleteWithRetry(context.Background(), connectorApplicationType, 0, func() error {
+	err := whileBusy(context.Background(), "d1", func() error {
 		calls++
 		if calls < 3 {
 			return &webclient.HTTPError{StatusCode: 409, Body: `{"message":"Could not commit changes!"}`}

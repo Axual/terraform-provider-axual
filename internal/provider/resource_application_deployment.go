@@ -60,9 +60,14 @@ const startAttempts = 3
 var (
 	stopAttempts   = 3
 	stopRetryDelay = 5 * time.Second
-	// conflictAttempts and conflictDelay retry a delete that hit a concurrent change of the same row.
-	conflictAttempts = 3
-	conflictDelay    = 2 * time.Second
+)
+
+// busyBudget and busyDelay bound how long an action waits while another action on the same
+// deployment still runs (AXPD-13028). Platform Manager can hold a deployment for 90 seconds, for a
+// KSML START that waits for the provisioner. Variables so the unit tests can shorten them.
+var (
+	busyBudget = 3 * time.Minute
+	busyDelay  = 5 * time.Second
 )
 
 // stopWaitAttempts and stopWaitDelay bound how long an update or a delete waits for a stopped
@@ -534,7 +539,10 @@ func (r *applicationDeploymentResource) Create(ctx context.Context, req resource
 	// createApplicationDeploymentRequestFromData); its SQL config is set here via a follow-up PATCH.
 	if isFlinkSQL(data.Type.ValueString()) {
 		flinkUpdate := webclient.ApplicationDeploymentUpdateRequest{Configs: flinkConfigs}
-		_, err = r.provider.client.UpdateApplicationDeployment(data.Id.ValueString(), flinkUpdate)
+		err = whileBusy(ctx, data.Id.ValueString(), func() error {
+			_, err := r.provider.client.UpdateApplicationDeployment(data.Id.ValueString(), flinkUpdate)
+			return err
+		})
 		if err != nil {
 			// A warning, not an error: the deployment is already in state, and failing Create with
 			// state set taints the resource, turning every retry into a destroy-and-create that
@@ -860,7 +868,10 @@ func (r *applicationDeploymentResource) Update(ctx context.Context, req resource
 		sizeOnlyRequest := webclient.ApplicationDeploymentUpdateRequest{
 			Configs: map[string]string{"flink_task_size": planData.DeploymentSize.ValueString()},
 		}
-		if _, err := r.provider.client.UpdateApplicationDeployment(planData.Id.ValueString(), sizeOnlyRequest); err != nil {
+		if err := whileBusy(ctx, planData.Id.ValueString(), func() error {
+			_, err := r.provider.client.UpdateApplicationDeployment(planData.Id.ValueString(), sizeOnlyRequest)
+			return err
+		}); err != nil {
 			resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to resize Application Deployment, got error: %s", err))
 			return
 		}
@@ -925,7 +936,18 @@ func (r *applicationDeploymentResource) Update(ctx context.Context, req resource
 		return
 	}
 
-	_, err = r.provider.client.UpdateApplicationDeployment(planData.Id.ValueString(), ApplicationDeploymentUpdateRequest)
+	stopped := true
+	err = whileBusy(ctx, planData.Id.ValueString(), func() error {
+		// An action that held the deployment may have started it again, so stop it before each new try.
+		if !stopped {
+			if _, err := stopDeploymentAndWait(ctx, r.provider.client, planData.Id.ValueString(), planData.Type.ValueString()); err != nil {
+				return err
+			}
+		}
+		stopped = false
+		_, err := r.provider.client.UpdateApplicationDeployment(planData.Id.ValueString(), ApplicationDeploymentUpdateRequest)
+		return err
+	})
 	if err != nil {
 		message := withOrderingHint(fmt.Sprintf("Unable to update Application Deployment, got error: %s", err))
 		// The update was refused, so the deployment still has its old settings: start it again
@@ -979,22 +1001,31 @@ func (r *applicationDeploymentResource) Delete(ctx context.Context, req resource
 		return
 	}
 
-	if _, err := stopDeploymentAndWait(ctx, r.provider.client, data.Id.ValueString(), data.Type.ValueString()); err != nil {
+	// The stop runs again after a wait: the action that held the deployment may have started it.
+	stopFailed := false
+	err := whileBusy(ctx, data.Id.ValueString(), func() error {
+		stopFailed = false
+		if _, err := stopDeploymentAndWait(ctx, r.provider.client, data.Id.ValueString(), data.Type.ValueString()); err != nil {
+			stopFailed = true
+			return err
+		}
+		// No `delete` rel pre-check (AXPD-11714): a draining Flink job still offers it, a failed
+		// deployment does not.
+		return deleteWithRetry(ctx, data.Type.ValueString(), flinkDeleteDelay, func() error {
+			return ignoreGone(r.provider.client.DeleteApplicationDeployment(data.Id.ValueString()))
+		})
+	})
+	if err == nil {
+		return
+	}
+	if stopFailed {
 		if deploymentGone(r.provider.client, data.Id.ValueString()) {
 			return
 		}
 		resp.Diagnostics.AddError("Client Error", err.Error())
 		return
 	}
-
-	// No `delete` rel pre-check (AXPD-11714): a draining Flink job still offers it, a failed
-	// deployment does not.
-	if err := deleteWithRetry(ctx, data.Type.ValueString(), flinkDeleteDelay, func() error {
-		return ignoreGone(r.provider.client.DeleteApplicationDeployment(data.Id.ValueString()))
-	}); err != nil {
-		resp.Diagnostics.AddError("Client Error", withOrderingHint(fmt.Sprintf("Unable to delete Application Deployment, got error: %s", err)))
-		return
-	}
+	resp.Diagnostics.AddError("Client Error", withOrderingHint(fmt.Sprintf("Unable to delete Application Deployment, got error: %s", err)))
 }
 
 func mapApplicationDeploymentByApplicationAndEnvironmentResponseToData(
@@ -1466,37 +1497,73 @@ func stopDeploymentAndWait(ctx context.Context, client *webclient.Client, id str
 // stopWithRetry retries a failed STOP, for example a 500 during a Connect rebalance (APCS-3090).
 // Before a retry it reads the status, so a STOP that went through is not sent again.
 func stopWithRetry(ctx context.Context, client *webclient.Client, id string, deploymentType string) error {
-	var err error
-	for i := 0; i < stopAttempts; i++ {
-		if i > 0 {
-			if waitErr := sleepCtx(ctx, stopRetryDelay); waitErr != nil {
-				return waitErr
-			}
-			status, statusErr := getDeploymentStatus(ctx, client, id)
-			if statusErr == nil && !shouldStopDeployment(deploymentType, status) {
-				return nil
-			}
-		}
-		if err = operateDeployment(client, id, actionStop); err == nil {
-			return nil
-		}
-		if isAlreadyStopped(err) {
-			return nil
-		}
-		if !isRetryableStopError(err) {
-			if status, statusErr := getDeploymentStatus(ctx, client, id); statusErr == nil && !shouldStopDeployment(deploymentType, status) {
-				return nil
-			}
+	stopped := func() bool {
+		status, err := getDeploymentStatus(ctx, client, id)
+		return err == nil && !shouldStopDeployment(deploymentType, status)
+	}
+	err := sendAction(ctx, id, actionStop, stopAttempts, stopRetryDelay, isTransientError, stopped, func() error {
+		if err := operateDeployment(client, id, actionStop); err != nil && !isAlreadyStopped(err) {
 			return err
 		}
-		tflog.Warn(ctx, fmt.Sprintf("STOP of Application Deployment %s failed (attempt %d of %d): %s", id, i+1, stopAttempts, err))
+		return nil
+	})
+	if err != nil && !isTransientError(err) && !isBusy(err) && stopped() {
+		return nil
 	}
-	return fmt.Errorf("after %d attempts: %s", stopAttempts, err)
+	return err
 }
 
-// isRetryableStopError reports a 5xx, a request that got no answer, or a conflict (409, optimistic lock).
-func isRetryableStopError(err error) bool {
-	return isConflict(err) || isTransientError(err)
+// sendAction sends a lifecycle action until it works. While another action holds the deployment
+// (isBusy), it tries again every busyDelay until busyBudget is used up. Any other error that
+// retryable accepts is tried again at most attempts times, delay apart. Before each new try, done
+// reports whether an earlier try went through after all.
+func sendAction(ctx context.Context, id string, action string, attempts int, delay time.Duration, retryable func(error) bool, done func() bool, send func() error) error {
+	deadline := time.Now().Add(busyBudget)
+	failures := 0
+	for {
+		err := send()
+		if err == nil {
+			return nil
+		}
+		wait := busyDelay
+		if isBusy(err) {
+			if time.Now().After(deadline) {
+				return fmt.Errorf("another action on the deployment was still running after %s: %w", busyBudget, err)
+			}
+		} else {
+			failures++
+			if !retryable(err) {
+				return err
+			}
+			if failures >= attempts {
+				return fmt.Errorf("after %d attempts: %w", attempts, err)
+			}
+			wait = delay
+		}
+		tflog.Warn(ctx, fmt.Sprintf("%s of Application Deployment %s failed, trying again: %s", action, id, err))
+		if waitErr := sleepCtx(ctx, wait); waitErr != nil {
+			return waitErr
+		}
+		if done() {
+			return nil
+		}
+	}
+}
+
+// whileBusy runs fn again while it fails because another action holds the deployment, every
+// busyDelay until busyBudget is used up. Any other result is returned at once.
+func whileBusy(ctx context.Context, id string, fn func() error) error {
+	deadline := time.Now().Add(busyBudget)
+	for {
+		err := fn()
+		if err == nil || !isBusy(err) || time.Now().After(deadline) {
+			return err
+		}
+		tflog.Warn(ctx, fmt.Sprintf("Another action on Application Deployment %s is still running, trying again: %s", id, err))
+		if waitErr := sleepCtx(ctx, busyDelay); waitErr != nil {
+			return waitErr
+		}
+	}
 }
 
 // stopWaitBudget is how long stopDeploymentAndWait waits for the given type to come to a halt.
@@ -1509,13 +1576,12 @@ func stopWaitBudget(deploymentType string) (int, time.Duration) {
 
 // deleteWithRetry retries only a FLINK_SQL delete: the stop wait gives up rather than failing, and
 // Ververica refuses the DELETE for as long as its job is not in a terminal state. Every other type
-// is deleted once and its error returned unchanged.
+// is deleted once and its error returned unchanged; the caller waits out a busy deployment.
 func deleteWithRetry(ctx context.Context, deploymentType string, delay time.Duration, deleteDeployment func() error) error {
 	if isFlinkSQL(deploymentType) {
-		return Retry(flinkDeleteAttempts, delay, deleteDeployment)
+		return RetryIf(ctx, flinkDeleteAttempts, delay, func(err error) bool { return !isBusy(err) }, deleteDeployment)
 	}
-	// A concurrent change of the same deployment (409, optimistic lock) is retried.
-	return RetryIf(ctx, conflictAttempts, conflictDelay, isConflict, deleteDeployment)
+	return deleteDeployment()
 }
 
 // startApplicationDeployment starts or resumes the deployment and returns nil once it is running or
@@ -1554,11 +1620,16 @@ func startApplicationDeployment(ctx context.Context, client *webclient.Client, i
 		return fmt.Errorf("the API does not offer a START or RESUME action for this deployment (%s)", describeDeploymentStatus(status))
 	}
 
-	var applicationStartRequest = webclient.ApplicationDeploymentOperationRequest{
-		Action: action,
+	// A START that is still running in Platform Manager (its answer timed out, or the other try got
+	// a 409) is done once the deployment is up: it offers STOP, or reports Running or Starting. A
+	// Stopping deployment offers no start either, but there the action that held it was a STOP.
+	started := func() bool {
+		current, err := getDeploymentStatus(ctx, client, id)
+		return err == nil && (current.Links.Has(webclient.RelStop) ||
+			mapLiveStatus(liveDeploymentStatus(deploymentType, current)) == deploymentStateRunning)
 	}
-	err = Retry(startAttempts, retryDelay, func() error {
-		return client.OperateApplicationDeployment(id, action, applicationStartRequest)
+	err = sendAction(ctx, id, action, startAttempts, retryDelay, func(error) bool { return true }, started, func() error {
+		return operateDeployment(client, id, action)
 	})
 	if err == nil {
 		return nil
@@ -1571,7 +1642,7 @@ func startApplicationDeployment(ctx context.Context, client *webclient.Client, i
 		return nil
 	}
 
-	return fmt.Errorf("could not start the deployment after %d attempts: %s", startAttempts, err)
+	return fmt.Errorf("could not start the deployment: %s", err)
 }
 
 // startActionFor is the action that brings the deployment up, or an empty string when the API
