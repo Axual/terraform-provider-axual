@@ -23,7 +23,9 @@
   the state the deployment was created in, and it lets Platform Manager delete the connector's
   principal afterwards (it refuses to delete an active principal of a deployment that is only
   stopped). Platform Manager 16.0.0 and older do not offer RESET for a `Failed` connector: destroy
-  then warns, and deleting the principal can fail. Restart the connector first.
+  then warns, and deleting the principal can fail. Restart the connector first, or after the
+  warning restart and reset it in the Self-Service UI. From Platform Manager 17.0.0 a STOP deletes
+  a `Failed` connector, so `current_state` is `Undeployed`.
 - Set `access_grants = [axual_application_access_grant_decision.<name>.grant_id]`. Terraform then
   starts the deployment after the approval, and stops it before it revokes the grant. Before a
   start, the provider checks that each grant is a grant of the deployment's application and

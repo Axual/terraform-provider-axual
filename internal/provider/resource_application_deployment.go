@@ -1594,7 +1594,7 @@ func isDeploymentStopped(deploymentType string, status *webclient.ApplicationDep
 		return live == "Undeployed" || live == "Failed" || live == "Completed"
 	}
 	// A Connector that is not on Connect reports `Undeployed` (`Undefined` before Platform Manager
-	// 16.1.0) rather than `Stopped`, and a failed one stays `Failed`.
+	// 17.0.0) rather than `Stopped`, and a failed one stays `Failed`.
 	return live == "Stopped" || live == "Undeployed" || live == "Undefined" || live == "Failed"
 }
 
