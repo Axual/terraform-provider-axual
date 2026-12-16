@@ -42,6 +42,8 @@ type fakeConnector struct {
 	actions    []string
 	// Like Kafka Connect: STOP leaves a Failed connector Failed.
 	stopKeepsFailed bool
+	// stopUndeploysFailed: STOP deletes a Failed connector, as Platform Manager does since AXPD-13069.
+	stopUndeploysFailed bool
 	// stopFails is how many STOPs answer 500; with stopFailsAfterApplying the STOP still happened.
 	stopFails              int
 	stopFailsAfterApplying bool
@@ -152,7 +154,10 @@ func (f *fakeConnector) handler(w http.ResponseWriter, r *http.Request) {
 			// Like Connect: a connector restart leaves a failed task failed.
 			f.state = "Running"
 		case "STOP":
-			if !(f.stopKeepsFailed && f.state == "Failed") {
+			switch {
+			case f.stopUndeploysFailed && f.state == "Failed":
+				f.state = "Undeployed"
+			case !(f.stopKeepsFailed && f.state == "Failed"):
 				f.state = "Stopped"
 			}
 		case "RESET":
@@ -197,7 +202,7 @@ func equalActions(got []string, want ...string) bool {
 }
 
 // TestStateResourceRunStartsAnUndeployedConnector runs for `Undeployed` and for `Undefined`, which
-// Platform Manager reported for a never-started connector before 16.1.0.
+// Platform Manager reported for a never-started connector before 17.0.0.
 func TestStateResourceRunStartsAnUndeployedConnector(t *testing.T) {
 	for _, state := range []string{"Undeployed", "Undefined"} {
 		t.Run(state, func(t *testing.T) {
@@ -697,6 +702,31 @@ func TestStateResourceDeleteWarnsAtOnceForAFailedConnector(t *testing.T) {
 	}
 	if !equalActions(fake.sent(), "STOP") {
 		t.Errorf("actions = %v, expected STOP only, no RESET", fake.sent())
+	}
+}
+
+// Platform Manager with AXPD-13069 deletes a Failed connector on STOP: apply and destroy end without a warning.
+func TestStateResourceStopOfAFailedConnectorThatIsDeleted(t *testing.T) {
+	fake := &fakeConnector{state: "Failed", taskStatus: "Failed", stopUndeploysFailed: true}
+	r := newStateResourceAgainst(t, fake)
+	data := applicationDeploymentStateResourceData{
+		ApplicationDeployment: types.StringValue("dep1"),
+		State:                 types.StringValue(deploymentStateStopped),
+	}
+
+	var errs []string
+	r.apply(context.Background(), &data, func(summary, detail string) { errs = append(errs, summary+": "+detail) })
+	if len(errs) > 0 || data.CurrentState.ValueString() != "Undeployed" {
+		t.Fatalf("apply() errors = %v, current_state = %q, expected no error and Undeployed", errs, data.CurrentState.ValueString())
+	}
+
+	fake.state, fake.actions = "Failed", nil
+	warning, err := r.resetAfterStop(context.Background(), "dep1")
+	if err != nil || warning != "" {
+		t.Fatalf("delete = (%q, %v), expected no warning and no error", warning, err)
+	}
+	if !equalActions(fake.sent(), "STOP") {
+		t.Errorf("actions = %v, expected STOP only", fake.sent())
 	}
 }
 
