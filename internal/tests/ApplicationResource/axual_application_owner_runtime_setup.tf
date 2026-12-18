@@ -38,11 +38,21 @@ resource "axual_application" "tf_test_owner_change_app" {
   depends_on = [axual_ksml_runtime.tf_test_owner_change_runtime]
 }
 
-# Without a definition, the deployment is created and not started.
+# Platform Manager creates a deployment only for an application with a principal on its environment.
+resource "axual_application_principal" "tf_test_owner_change_principal" {
+  environment = axual_environment.tf_test_owner_change_env.id
+  application = axual_application.tf_test_owner_change_app.id
+  principal   = file("{{CERTS}}/generic_application_2.cer")
+  private_key = file("{{CERTS}}/generic_application_2.key")
+}
+
+# Created and never started (no definition, autostart off), so the test needs no access grant.
 resource "axual_application_deployment" "tf_test_owner_change_deployment" {
   environment     = axual_environment.tf_test_owner_change_env.id
   application     = axual_application.tf_test_owner_change_app.id
   target_id       = axual_ksml_runtime.tf_test_owner_change_runtime.id
   deployment_size = "S"
   restart_policy  = "on_exit"
+  autostart       = false
+  depends_on      = [axual_application_principal.tf_test_owner_change_principal]
 }
