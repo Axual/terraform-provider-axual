@@ -619,7 +619,7 @@ func GetConnectProvider() string {
 	  connect_cluster_mtls_name = "` + config.ConnectClusterMtlsName + `"
 	  connect_cluster_sasl_id = "` + config.ConnectClusterSaslId + `"
 	  connect_cluster_sasl_name = "` + config.ConnectClusterSaslName + `"
-	  connect_plugin_version = "` + config.ConnectPluginVersion + `"
+	  connect_plugin_version = ` + hclString(config.ConnectPluginVersion) + `
 	}
 	`
 }
@@ -756,16 +756,16 @@ func connectRegisterProvider(config ProviderConfig, registration connectRegistra
 
 	return GetProvider() + `
 	locals {
-	  connect_cluster_instance_id = "` + config.ConnectClusterInstanceId + `"
-	  connect_cluster_cluster_id  = "` + config.ConnectClusterClusterId + `"
-	  connect_url                 = "` + registration.url.value + `"
-	  vault_url                   = "` + registration.vaultUrl.value + `"
-	  vault_path                  = "` + registration.vaultPath.value + `"
-	  vault_approle_path          = "` + registration.vaultApprolePath + `"
-	  vault_role_id               = "` + registration.vaultRoleId.value + `"
-	  vault_secret_id             = "` + registration.vaultSecretId.value + `"
+	  connect_cluster_instance_id = ` + hclString(config.ConnectClusterInstanceId) + `
+	  connect_cluster_cluster_id  = ` + hclString(config.ConnectClusterClusterId) + `
+	  connect_url                 = ` + hclString(registration.url.value) + `
+	  vault_url                   = ` + hclString(registration.vaultUrl.value) + `
+	  vault_path                  = ` + hclString(registration.vaultPath.value) + `
+	  vault_approle_path          = ` + hclString(registration.vaultApprolePath) + `
+	  vault_role_id               = ` + hclString(registration.vaultRoleId.value) + `
+	  vault_secret_id             = ` + hclString(registration.vaultSecretId.value) + `
 	  connect_api                 = ` + connectApi + `
-	  connect_plugin_version      = "` + config.ConnectPluginVersion + `"
+	  connect_plugin_version      = ` + hclString(config.ConnectPluginVersion) + `
 	}
 	`
 }

@@ -5,7 +5,7 @@ This guide is for developers who want to contribute to the Terraform Provider fo
 ## Prerequisites
 
 - [Terraform](https://www.terraform.io/downloads.html) 1.14 or newer, to run every acceptance test. Users of the provider need less, see Requirements in [README.md](README.md)
-  - Recommended: `brew install hashicorp/tap/terraform`. Homebrew's own `terraform` formula stays at 1.5.7. To replace it, run `brew uninstall terraform`, `brew tap hashicorp/tap` and `brew install hashicorp/tap/terraform`
+  - Recommended: `brew install hashicorp/tap/terraform`. Homebrew itself no longer ships Terraform, so an old `terraform` from Homebrew does not update. To replace it, run `brew uninstall terraform`, `brew tap hashicorp/tap` and `brew install hashicorp/tap/terraform`
 - [Go](https://golang.org/dl/): the version on the `go` line of `go.mod`. Go 1.21 or newer downloads it by itself, unless `GOTOOLCHAIN=local` is set
   - Recommended: `brew install go`
 - Access to an Axual Platform instance for testing (local deployment or Axual Cloud)
@@ -227,12 +227,12 @@ Before running acceptance tests:
    Both `internal/tests/FlinkClusterResource` and the Flink parts of the Application Deployment
    tests register their own Flink Clusters (`tf-test-flink-cluster` and
    `tf-test-flink-deployment-cluster`) on the Instance-Cluster named by `clusterId`. Platform Manager
-   allows several Flink Clusters per Instance-Cluster, so one that is already there does not get in
-   the way. A Flink Cluster name must be unique in the tenant, though: delete a `tf-test-flink-*`
-   cluster left behind by a test run that failed part-way through, or the next run fails during its
-   setup step. An older Platform Manager allows only one Flink Cluster per Instance-Cluster and
-   refuses a second one with `"Only one Flink Cluster per Instance Cluster is allowed"`: there,
-   delete any Flink Cluster on that Instance-Cluster first.
+   17.0.0 and later allows several Flink Clusters per Instance-Cluster, so one that is already there
+   does not get in the way. A Flink Cluster name must be unique in the tenant, though: delete a
+   `tf-test-flink-*` cluster left behind by a test run that failed part-way through, or the next run
+   fails during its setup step. Platform Manager 16.0.x allows only one Flink Cluster per
+   Instance-Cluster and refuses a second one with `"Only one Flink Cluster per Instance Cluster is
+   allowed"`: there, delete any Flink Cluster on that Instance-Cluster first.
 
    `ksmlRuntimeUrl` and `ksmlRuntimeUrl2` are only for the KSML runtime tests (`internal/tests/KsmlRuntimeResource` and
    `TestApplicationDeploymentKSMLRuntimeResource`). They register their own KSML runtimes on `clusterId`,
@@ -299,8 +299,8 @@ Before running acceptance tests:
    must be where they read the connector secrets. `TestConnectClusterWithSaslConnector`
    (`internal/tests/ConnectClusterResource`) does the same for `SASL_SCRAM`: it registers
    `tf-test-kc-run-sasl` and runs a KC+SASL connector on it. It needs its own values, for Connect
-   workers that log in to Kafka with SASL_SCRAM, and skips while any required one is still a
-   `YOUR_...` placeholder:
+   workers that log in to Kafka with SASL_SCRAM. While any required one is still a
+   `YOUR_...` placeholder, it skips, or fails with `strict: true`:
    - `connectClusterSaslRegisterUrl`: the Kafka Connect REST URL of those workers.
    - `connectClusterSaslVaultUrl`, `connectClusterSaslVaultPath`: the Vault and the secrets engine path
      those workers read the connector secrets from.

@@ -13,6 +13,7 @@ import (
 
 // testUser is the user as it was before the test, so the test can keep its names and restore its roles.
 type testUser struct {
+	uid    string
 	email  string
 	fields string // first_name, last_name and the optional fields it has, as HCL
 	roles  []webclient.UserRole
@@ -40,11 +41,12 @@ func readTestUser(t *testing.T, email string) testUser {
 	if phoneNumber, ok := user.PhoneNumber.(string); ok && phoneNumber != "" {
 		fields += fmt.Sprintf("\n  phone_number = %q", phoneNumber)
 	}
-	var roles []webclient.UserRole
+	// An empty list, not nil: UpdateUserRoles sends it as JSON, and a user without roles gets [] back.
+	roles := []webclient.UserRole{}
 	for _, role := range user.Roles {
 		roles = append(roles, webclient.UserRole{Name: role.Name})
 	}
-	return testUser{email: user.EmailAddress.Email, fields: fields, roles: roles}
+	return testUser{uid: found.Embedded.Users[0].UID, email: user.EmailAddress.Email, fields: fields, roles: roles}
 }
 
 // rolesHCL is the roles attribute for the given roles.
@@ -58,7 +60,8 @@ func rolesHCL(roles []webclient.UserRole) string {
 
 // userConfig imports the test user by email address and sets roles, the roles attribute as HCL.
 // prevent_destroy keeps the user when a step fails: the test then ends with the destroy that cleans up
-// after it, and that destroy would delete the user from Platform Manager.
+// after it, and that destroy would delete the user from Platform Manager. The roles a failed step left are
+// put back by the cleanup in TestUserResource.
 func userConfig(user testUser, roles string) string {
 	return GetProvider() + fmt.Sprintf(`
 import {
@@ -98,6 +101,17 @@ func TestUserResource(t *testing.T) {
 		SkipForMissingConfig(t, config, "testUserEmail is not set in test_config.yaml")
 	}
 	user := readTestUser(t, email)
+	// A failed step leaves the roles of that step, for example none after step 3, and the next run would read
+	// them as the roles from before the test. So put back the roles from before the test at the end.
+	t.Cleanup(func() {
+		client, err := ApiClient()
+		if err == nil {
+			err = client.UpdateUserRoles(user.uid, user.roles)
+		}
+		if err != nil {
+			t.Errorf("put back the roles of %s: %v", email, err)
+		}
+	})
 
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: GetProviderConfig(t).ProtoV6ProviderFactories,
