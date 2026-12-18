@@ -124,6 +124,8 @@ check "logs_dev_pending" {
 
 A failing `check` is only a warning: plan and apply still succeed. It reads the grants when the plan starts, so it also lists the requests that the same apply approves, once.
 
+Because the data source in the `check` uses `axual_topic.logs.id`, every plan shows it as "will be read during apply", also when nothing else changes. So `terraform plan -detailed-exitcode` then always exits with 2. If a drift job uses that exit code, put the data source outside the `check` (a data source outside a `check` is read during the plan).
+
 ### Single repository
 
 Where the same team requests and decides, point the decision at the grant with `grant_id`.

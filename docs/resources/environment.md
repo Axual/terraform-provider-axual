@@ -27,7 +27,7 @@ The plan shows these changes as in-place updates, but the apply fails:
 - `authorization_issuer` (String) Allowed values: `Stream owner` and `Auto`. This decides whether access requests (grants) to topics in this environment are approved at once (`Auto`) or need approval from the topic owner (`Stream owner`). For private environments, only `Auto` can be selected.
 - `color` (String) The color that shows the environment in Self-Service. One of: `#ff9ea0`, `#f25c5c`, `#ff0000`, `#d42020`, `#9e0a0a`, `#ffcf96`, `#f99535`, `#f27805`, `#be6110`, `#fee492`, `#fbd04e`, `#e9b105`, `#d19e02`, `#90eab0`, `#40cc7a`, `#1a9e52`, `#0b6e38`, `#6bdde0`, `#21ccd2`, `#19b9be`, `#069499`, `#80affe`, `#4686f0`, `#3347e1`, `#1a2dbc`, `#c2a7f9`, `#8b58f3`, `#6532cd`, `#3b0d98`. `#532cd` still works but gives a warning: use `#6532cd`.
 - `instance` (String) The id of the instance where this environment should be deployed.
-- `name` (String) A suitable name identifying this environment. Alphabetical characters, digits and the following characters are allowed: `- `,` _` ,` .`, but not as the first character.)
+- `name` (String) A suitable name identifying this environment, 3 to 50 characters. Letters, digits, `-`, `_` and `.` are allowed, but the first character must be a letter or a digit.
 - `owners` (String) The id of the team owning this environment.
 - `short_name` (String) A short name that will uniquely identify this environment. The short name should be between 1 and 20 characters. Only letters and digits are allowed, and it must start with a letter.
 - `visibility` (String) Can be `Public` or `Private`. The Private environments are only visible to the owning group (your team), and to Tenant Admins and Environment Admins. They are not included in dashboard visualisations.
@@ -49,7 +49,11 @@ The plan shows these changes as in-place updates, but the apply fails:
 
 ```hcl
 data "axual_instance" "testInstance"{
-  short_name = "testInstance"
+  short_name = "test"
+}
+
+data "axual_group" "team" {
+  name = "Team Awesome"
 }
 ```
 
@@ -62,7 +66,7 @@ resource "axual_environment" "development" {
   visibility = "Public"
   authorization_issuer = "Auto"
   instance = data.axual_instance.testInstance.id
-  owners = axual_group.tenant_admin_group.id
+  owners = data.axual_group.team.id
 }
 ```
 

@@ -25,7 +25,7 @@ Axual Terraform Provider supports the Custom, Connector, KSML and Flink SQL appl
 
 - `application_id` (String) The Application ID of the Application, usually a fully qualified class name. Must be unique when the tenant requires unique consumer groups. The application ID, used in logging and to determine the consumer group (if applicable). Read more: https://docs.axual.io/axual/2026.1/self-service/application-management.html#app-id
 - `application_type` (String) Axual Application type. Possible values are Custom, Connector, Ksml, or FLINK_SQL.
-- `name` (String) The name of the Application. Must be unique. Only the special characters `_`, `-`, `.` and ` ` are valid as part of an application name.
+- `name` (String) The name of the Application. Must be unique. 3 to 100 characters. Only letters, digits and the special characters `_`, `-`, `.` and ` ` are valid, and it must start with a letter or digit.
 - `owners` (String) Application Owner
 - `short_name` (String) Application short name. Unique human-readable name for the application. Only lower case letters, digits and `_`, 3 to 60 characters, not starting with `_`. Must be unique.
 - `visibility` (String) Application Visibility. Defines the visibility of this application. Possible values are Public and Private. Set the visibility to “Private” if you don’t want your application to end up in overviews such as the topic graph. Read more: https://docs.axual.io/axual/2026.1/self-service/application-management.html#app-visibility

@@ -87,7 +87,7 @@ func (r *environmentResource) Schema(ctx context.Context, req resource.SchemaReq
 
 		Attributes: map[string]schema.Attribute{
 			"name": schema.StringAttribute{
-				MarkdownDescription: "A suitable name identifying this environment. Alphabetical characters, digits and the following characters are allowed: `- `,` _` ,` .`, but not as the first character.)",
+				MarkdownDescription: "A suitable name identifying this environment, 3 to 50 characters. Letters, digits, `-`, `_` and `.` are allowed, but the first character must be a letter or a digit.",
 				Required:            true,
 				Validators: []validator.String{
 					stringvalidator.LengthBetween(3, 50),

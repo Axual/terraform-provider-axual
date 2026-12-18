@@ -77,7 +77,7 @@ func (r *applicationResource) Schema(ctx context.Context, req resource.SchemaReq
 				Required:            true,
 			},
 			"name": schema.StringAttribute{
-				MarkdownDescription: "The name of the Application. Must be unique. Only the special characters `_`, `-`, `.` and ` ` are valid as part of an application name.",
+				MarkdownDescription: "The name of the Application. Must be unique. 3 to 100 characters. Only letters, digits and the special characters `_`, `-`, `.` and ` ` are valid, and it must start with a letter or digit.",
 				Required:            true,
 				Validators: []validator.String{
 					stringvalidator.LengthBetween(3, 100),

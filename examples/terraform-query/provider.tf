@@ -2,7 +2,7 @@ terraform {
   required_providers {
     axual = {
       source  = "Axual/axual"
-      version = "3.3.0"
+      version = ">= 3.4.0" # the first release with secret_configs_wo
     }
   }
 }

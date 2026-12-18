@@ -192,12 +192,12 @@ func (r *schemaVersionResource) Update(ctx context.Context, req resource.UpdateR
 	resp.Diagnostics.AddError("Client Error", "API does not allow update of schema version. Please create another version of the schema")
 }
 
-// sameJSONBody keeps the stored body when the config has the same JSON with other whitespace or key
-// order, for example from jsonencode or a formatted file.
+// sameJSONBody keeps the stored body when the config differs only in leading or trailing whitespace
+// (a .proto file with a newline at the end), or has the same JSON with other whitespace or key order.
 type sameJSONBody struct{}
 
 func (sameJSONBody) Description(context.Context) string {
-	return "A body with the same JSON in other whitespace or key order keeps the stored body."
+	return "A body that differs only in leading or trailing whitespace, or that has the same JSON in other whitespace or key order, keeps the stored body."
 }
 
 func (m sameJSONBody) MarkdownDescription(ctx context.Context) string { return m.Description(ctx) }
@@ -206,7 +206,8 @@ func (sameJSONBody) PlanModifyString(_ context.Context, req planmodifier.StringR
 	if req.StateValue.IsNull() || req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
 		return
 	}
-	if sameJSON(req.StateValue.ValueString(), req.ConfigValue.ValueString()) {
+	state, config := req.StateValue.ValueString(), req.ConfigValue.ValueString()
+	if strings.TrimSpace(state) == strings.TrimSpace(config) || sameJSON(state, config) {
 		resp.PlanValue = req.StateValue
 	}
 }
@@ -369,6 +370,13 @@ func mapSchemaBody(
 	if schemaBody == "" {
 		tflog.Info(ctx, "Schema body is empty, setting to null.")
 		newData.Body = types.StringNull()
+		return
+	}
+
+	// Platform Manager drops the newline at the end of a .proto file.
+	if !existingState.Body.IsNull() && !existingState.Body.IsUnknown() &&
+		strings.TrimSpace(existingState.Body.ValueString()) == strings.TrimSpace(schemaBody) {
+		newData.Body = existingState.Body
 		return
 	}
 

@@ -26,7 +26,7 @@ For example, this AVRO schema body defines a Schema with the full name `io.axual
 ### Schema Version in Platform Manager
 
 A **Schema Version** is a specific version of a Schema. Multiple schema versions can belong to the same parent Schema as long as they share the same `namespace` and `name`. Each schema version has:
-- A `version` string (e.g., "1.0.0", "2.0.0"). It must be new for that Schema: Platform Manager refuses a duplicate with `Duplicate schema version uploaded`
+- A `version` string (e.g., "1.0.0", "2.0.0"). It must be new for that Schema: Platform Manager refuses a duplicate with `Duplicate schema version uploaded`. The body must also differ from every earlier version: the same body under a new version is refused with `Duplicate schema <full name> uploaded. Duplicate of version <version>`
 - A `body` containing the actual schema definition
 
 The `description` belongs to the Schema, not to each version: the last version uploaded with a description sets it for all versions. Give every `axual_schema_version` of one Schema the same `description`, or leave it out on all of them. Otherwise every plan shows a change of `description`, and the apply fails with `API does not allow update of schema version`.
