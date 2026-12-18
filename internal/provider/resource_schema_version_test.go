@@ -90,14 +90,20 @@ func TestSchemaVersionReadDropsAGoneVersion(t *testing.T) {
 
 // Platform Manager drops the newline at the end of a .proto file: the plan and the read keep the body of the state.
 func TestProtobufBodyIgnoresTrailingNewline(t *testing.T) {
-	stored := "syntax = \"proto3\";\nmessage A {}\n"
-	req := planmodifier.StringRequest{StateValue: types.StringValue(stored), ConfigValue: types.StringValue(stored), PlanValue: types.StringValue(stored)}
-	resp := planmodifier.StringResponse{PlanValue: req.PlanValue}
-	sameJSONBody{}.PlanModifyString(context.Background(), req, &resp)
-	if resp.PlanValue.ValueString() != stored {
-		t.Errorf("planned %q, expected %q", resp.PlanValue.ValueString(), stored)
+	pm := "syntax = \"proto3\";\nmessage A {}" // the body as Platform Manager returns it
+	for config, want := range map[string]string{
+		pm + "\n":                              pm,                                     // only the newline differs: no change
+		"syntax = \"proto3\";\nmessage B {}\n": "syntax = \"proto3\";\nmessage B {}\n", // a real change still shows
+	} {
+		req := planmodifier.StringRequest{StateValue: types.StringValue(pm), ConfigValue: types.StringValue(config), PlanValue: types.StringValue(config)}
+		resp := planmodifier.StringResponse{PlanValue: req.PlanValue}
+		sameJSONBody{}.PlanModifyString(context.Background(), req, &resp)
+		if resp.PlanValue.ValueString() != want {
+			t.Errorf("planned %q, expected %q", resp.PlanValue.ValueString(), want)
+		}
 	}
 
+	stored := "syntax = \"proto3\";\nmessage A {}\n"
 	state := &schemaVersionResourceData{Body: types.StringValue(stored)}
 	read := &schemaVersionResourceData{Type: types.StringValue("PROTOBUF")}
 	var diags diag.Diagnostics
