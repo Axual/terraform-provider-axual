@@ -10,6 +10,7 @@ resource "axual_connect_cluster" "kc" {
   cluster_id           = local.connect_cluster_cluster_id
   name                 = "tf-test-kc-renamed"
   connect_url          = local.connect_url
+  connect_api          = local.connect_api
   auth_method          = "MTLS"
   owner_group_id       = axual_group.kc_deployers.id
   authorized_group_ids = []

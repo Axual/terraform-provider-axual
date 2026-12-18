@@ -51,7 +51,7 @@ data "axual_connect_cluster" "secret" {
 locals {
   secret_plain_configs = {
     "topics"          = "tf-ad-secret-topic",
-    "endpoint"        = "http://http-sink-target.kafka.svc.cluster.local:8080/",
+    "endpoint"        = local.http_sink_endpoint,
     "key.converter"   = "org.apache.kafka.connect.storage.StringConverter",
     "value.converter" = "org.apache.kafka.connect.storage.StringConverter",
     "tasks.max"       = "1",

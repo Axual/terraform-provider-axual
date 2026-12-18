@@ -4,8 +4,8 @@ This guide is for developers who want to contribute to the Terraform Provider fo
 
 ## Prerequisites
 
-- [Terraform](https://www.terraform.io/downloads.html) >= 1.0
-  - Recommended: `brew install terraform`
+- [Terraform](https://www.terraform.io/downloads.html) 1.14 or newer, to run every acceptance test. Users of the provider need less, see Requirements in [README.md](README.md)
+  - Recommended: `brew install hashicorp/tap/terraform`. Homebrew itself no longer ships Terraform, so an old `terraform` from Homebrew does not update. To replace it, run `brew uninstall terraform`, `brew tap hashicorp/tap` and `brew install hashicorp/tap/terraform`
 - [Go](https://golang.org/dl/): the version on the `go` line of `go.mod`. Go 1.21 or newer downloads it by itself, unless `GOTOOLCHAIN=local` is set
   - Recommended: `brew install go`
 - Access to an Axual Platform instance for testing (local deployment or Axual Cloud)
@@ -224,13 +224,15 @@ Before running acceptance tests:
      against Ververica on create, so set them if your namespace differs — the fixtures read them as
      `local.ververica_workspace`, `local.ververica_namespace` and `local.ververica_deployment_target`.
 
-   **The Instance-Cluster must not have a Flink Cluster configured yet.** The Platform Manager
-   allows only one Flink Cluster per Instance-Cluster (`"Only one Flink Cluster per Instance Cluster
-   is allowed"`), and both `internal/tests/FlinkClusterResource` and the Flink parts of the
-   Application Deployment tests create their own. Delete any existing Flink Cluster on the
-   Instance-Cluster named by `clusterId` before running the tests — including one left behind by a
-   test run that failed part-way through, which is a common cause of a Flink test failing during its
-   setup step.
+   Both `internal/tests/FlinkClusterResource` and the Flink parts of the Application Deployment
+   tests register their own Flink Clusters (`tf-test-flink-cluster` and
+   `tf-test-flink-deployment-cluster`) on the Instance-Cluster named by `clusterId`. Platform Manager
+   17.0.0 and later allows several Flink Clusters per Instance-Cluster, so one that is already there
+   does not get in the way. A Flink Cluster name must be unique in the tenant, though: delete a
+   `tf-test-flink-*` cluster left behind by a test run that failed part-way through, or the next run
+   fails during its setup step. Platform Manager 16.0.x allows only one Flink Cluster per
+   Instance-Cluster and refuses a second one with `"Only one Flink Cluster per Instance Cluster is
+   allowed"`: there, delete any Flink Cluster on that Instance-Cluster first.
 
    `ksmlRuntimeUrl` and `ksmlRuntimeUrl2` are only for the KSML runtime tests (`internal/tests/KsmlRuntimeResource` and
    `TestApplicationDeploymentKSMLRuntimeResource`). They register their own KSML runtimes on `clusterId`,
@@ -253,10 +255,24 @@ Before running acceptance tests:
    - `connectClusterSaslId`, `connectClusterSaslName`: the id and name of the `SASL_SCRAM` Kafka
      Connect cluster.
 
+   - `connectPluginVersion`: optional, the version of the `http-sink` plugin
+     (`io.axual.connect.plugins.http.HttpSinkConnector`) that the Connector deployments name as
+     `target_version`. Default `1.0.0`. Both Connect clusters need the plugin in this version.
+   - `connectHttpSinkEndpoint`: optional, the `endpoint` of those deployments, `local.http_sink_endpoint`
+     in the fixtures. The plugin refuses a configuration when the Connect workers cannot reach the
+     endpoint, so every Connector test fails with "Could not connect to the endpoint". Default
+     `http://http-sink-target.kafka.svc.cluster.local:8080/`, a service of a local platform. On a cloud
+     platform without it, use a URL that the workers of every Connect cluster the tests use can reach,
+     such as the Connect URL of the instance. `http://localhost:8083/` is not enough: it works on
+     registered Connect clusters, but the Axual Connect workers refuse it. The test topics stay empty,
+     so nothing is sent to it.
+
    The fixtures read them as `local.connect_cluster_instance_id`, `local.connect_cluster_cluster_id`,
-   `local.connect_cluster_mtls_id`, `local.connect_cluster_mtls_name`, `local.connect_cluster_sasl_id`
-   and `local.connect_cluster_sasl_name`. Both Connect clusters need the `http-sink` plugin
-   (`io.axual.connect.plugins.http.HttpSinkConnector`, version `1.0.0`), which the tests deploy.
+   `local.connect_cluster_mtls_id`, `local.connect_cluster_mtls_name`, `local.connect_cluster_sasl_id`,
+   `local.connect_cluster_sasl_name` and `local.connect_plugin_version`. The tests deploy Connector
+   applications owned by `groupName` on both Connect clusters, so `groupName` must be one of the
+   authorized Groups of both, or Platform Manager refuses the deployments with 403. Add it to the
+   authorized Groups of both clusters before you run the tests.
 
    The following values are only needed by `internal/tests/ConnectClusterResource`, which registers its
    own Kafka Connect clusters (`tf-test-kc-*`) on `connectClusterInstanceId` and
@@ -270,6 +286,29 @@ Before running acceptance tests:
    - `connectClusterVaultRoleId`, `connectClusterVaultSecretId`: an AppRole that can log in to that
      Vault. Treat the secret id as a secret.
    - `connectClusterVaultApprolePath`: optional, the AppRole auth path. Default `approle`.
+   - `connectClusterApiUsername`, `connectClusterApiPassword`: the `BASIC_AUTH` login of the Kafka
+     Connect REST API at `connectClusterRegisterUrl`. Leave both out for a REST API without a login:
+     the clusters are then registered with `NO_AUTH`, and the test also switches to `BASIC_AUTH` and
+     back. With a login, every cluster is registered with it, and the switch is skipped, because a
+     REST API with a login turns `NO_AUTH` away. Set both or neither. Treat the password as a
+     secret. Platform Manager logs in to the REST API with a user name and password only, not with a
+     client certificate.
+
+   `TestConnectClusterWithConnector` runs a KC+TLS connector on the cluster it registers, so the
+   workers at `connectClusterRegisterUrl` must log in to Kafka with mTLS, and `connectClusterVaultPath`
+   must be where they read the connector secrets. `TestConnectClusterWithSaslConnector`
+   (`internal/tests/ConnectClusterResource`) does the same for `SASL_SCRAM`: it registers
+   `tf-test-kc-run-sasl` and runs a KC+SASL connector on it. It needs its own values, for Connect
+   workers that log in to Kafka with SASL_SCRAM. While any required one is still a
+   `YOUR_...` placeholder, it skips, or fails with `strict: true`:
+   - `connectClusterSaslRegisterUrl`: the Kafka Connect REST URL of those workers.
+   - `connectClusterSaslVaultUrl`, `connectClusterSaslVaultPath`: the Vault and the secrets engine path
+     those workers read the connector secrets from.
+   - `connectClusterSaslVaultRoleId`, `connectClusterSaslVaultSecretId`: an AppRole that can log in to
+     that Vault. Treat the secret id as a secret.
+   - `connectClusterSaslVaultApprolePath`: optional, the AppRole auth path. Default `approle`.
+   - `connectClusterSaslApiUsername`, `connectClusterSaslApiPassword`: optional, the `BASIC_AUTH` login
+     of that REST API, as above. Set both or neither.
 
    The following values are only needed by the Cluster, Instance and Instance-Cluster tests
    (`internal/tests/ClusterResource`, `internal/tests/ClusterDataSource`,
@@ -356,7 +395,12 @@ Execute the [`.run/Run all the tests.run.xml`](.run/Run%20all%20the%20tests.run.
 **Environment Variables:**
 - `TF_ACC=1` - Built-in safety variable to prevent accidentally running tests on a live environment
 - `TF_ACC_TERRAFORM_PATH` - Path to Terraform binary (e.g., `/opt/homebrew/bin/terraform`)
-  - `TestListResources` (`terraform query`) needs Terraform 1.14 or newer. With an older binary it is skipped.
+  - Use Terraform 1.14 or newer. With an older binary these tests are skipped:
+    - below 1.14 (`terraform query`): `TestListResources`, `TestListClustersAndInstances`, `TestConnectClusterQuery` and `TestTenantSettingsQuery`
+    - below 1.11 (write-only attributes): `TestApplicationDeploymentSecretConfigs`
+  - These tests have no version check, so they fail. All but `TestUserResource` leave resources behind on the instance.
+    - below 1.8 (`moved` block to another resource type): `TestApplicationAccessGrantDecisionFromApproval`
+    - below 1.7 (`removed` blocks): `TestUserResource`, `TestImportThenApply`, `TestApplicationDeploymentStateImportNotFound` and `TestExportedAxualConnectDeploymentStaysStopped`
 - `TF_LOG=INFO` - Optional but highly recommended for debugging
 
 **Go Tool Arguments:**
@@ -397,7 +441,7 @@ When running tests for the first time, try them in this order to verify your set
 
 2. Run tests:
    ```bash
-   go test -p 1 -count 1 ./internal/tests/...
+   go test -p 1 -count 1 -timeout 3h ./internal/tests/...
    ```
 
    That runs the acceptance tests, which need a reachable instance. The unit tests live in two other
@@ -425,7 +469,7 @@ AXUAL_USERNAME='your_username' \
 TF_ACC=1 \
 TF_ACC_TERRAFORM_PATH='/opt/homebrew/bin/terraform' \
 TF_LOG='INFO' \
-go test -p 1 -count 1 ./internal/tests/...
+go test -p 1 -count 1 -timeout 3h ./internal/tests/...
 ```
 
 ### Connecting to Different Environments

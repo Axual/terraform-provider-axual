@@ -484,7 +484,7 @@ func TestExportedAxualConnectDeploymentStaysStopped(t *testing.T) {
 	const deployment, state = "axual_application_deployment.ac_exp", "axual_application_deployment_state.ac_exp"
 	var deploymentId string
 	base := GetProvider() + GetFile("ac_export_setup.tf")
-	stopped := base + acExportDeployment("STOPPED", "http://http-sink-target.kafka.svc.cluster.local:8080/")
+	stopped := base + acExportDeployment("STOPPED", "${local.http_sink_endpoint}")
 	idOf := func(*terraform.State) (string, error) { return deploymentId, nil }
 
 	resource.Test(t, resource.TestCase{
@@ -492,7 +492,7 @@ func TestExportedAxualConnectDeploymentStaysStopped(t *testing.T) {
 		ExternalProviders:        GetProviderConfig(t).ExternalProviders,
 		Steps: []resource.TestStep{
 			{
-				Config: base + acExportDeployment("RUNNING", "http://http-sink-target.kafka.svc.cluster.local:8080/"),
+				Config: base + acExportDeployment("RUNNING", "${local.http_sink_endpoint}"),
 				Check: resource.ComposeTestCheckFunc(
 					captureId(deployment, &deploymentId),
 					resource.TestCheckResourceAttr(state, "current_state", "Running"),
@@ -536,7 +536,7 @@ func TestExportedAxualConnectDeploymentStaysStopped(t *testing.T) {
 			},
 			{
 				// A config change must not start the stopped deployment.
-				Config: base + acExportDeployment("STOPPED", "http://http-sink-target.kafka.svc.cluster.local:8080/v2"),
+				Config: base + acExportDeployment("STOPPED", "${local.http_sink_endpoint}v2"),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
 				},
@@ -544,7 +544,7 @@ func TestExportedAxualConnectDeploymentStaysStopped(t *testing.T) {
 			},
 			{
 				Destroy: true,
-				Config:  base + acExportDeployment("STOPPED", "http://http-sink-target.kafka.svc.cluster.local:8080/v2"),
+				Config:  base + acExportDeployment("STOPPED", "${local.http_sink_endpoint}v2"),
 			},
 		},
 	})

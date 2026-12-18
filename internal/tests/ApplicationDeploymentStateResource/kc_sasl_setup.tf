@@ -52,11 +52,11 @@ resource "axual_application_deployment" "kc_sasl" {
   application    = axual_application.kc_sasl.id
   environment    = axual_environment.kc_sasl.id
   target_id      = data.axual_connect_cluster.kc_sasl.id
-  target_version = "1.0.0"
+  target_version = local.connect_plugin_version
   autostart      = false
   configs = {
     "topics"          = "tf-ds-kc-sasl-topic",
-    "endpoint"        = "http://http-sink-target.kafka.svc.cluster.local:8080/",
+    "endpoint"        = local.http_sink_endpoint,
     "key.converter"   = "org.apache.kafka.connect.storage.StringConverter",
     "value.converter" = "org.apache.kafka.connect.storage.StringConverter",
     "tasks.max"       = "1",

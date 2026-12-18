@@ -28,9 +28,9 @@ resource "axual_application_deployment" "tls_err" {
   application    = axual_application.tls_err.id
   environment    = axual_environment.tls_err.id
   target_id      = local.connect_cluster_mtls_id
-  target_version = "1.0.0"
+  target_version = local.connect_plugin_version
   configs = {
     "topics"   = "tf-ds-tls-err-topic",
-    "endpoint" = "http://http-sink-target.kafka.svc.cluster.local:8080/",
+    "endpoint" = local.http_sink_endpoint,
   }
 }

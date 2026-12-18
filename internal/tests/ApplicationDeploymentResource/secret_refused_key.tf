@@ -3,10 +3,10 @@ resource "axual_application_deployment" "secret" {
   application    = axual_application.secret.id
   environment    = axual_environment.secret.id
   target_id      = data.axual_connect_cluster.secret.id
-  target_version = "1.0.0"
+  target_version = local.connect_plugin_version
   autostart      = false
   configs = {
-    "endpoint"         = "http://http-sink-target.kafka.svc.cluster.local:8080/",
+    "endpoint"         = local.http_sink_endpoint,
     "key.converter"    = "org.apache.kafka.connect.storage.StringConverter",
     "value.converter"  = "org.apache.kafka.connect.storage.StringConverter",
     "tasks.max"        = "1",
