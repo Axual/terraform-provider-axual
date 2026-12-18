@@ -4,7 +4,13 @@ The Terraform Provider for Axual Platform allows you to manage Axual resources t
 
 ## Requirements
 
-- [Terraform](https://www.terraform.io/downloads.html) >= 1.0
+- [Terraform](https://www.terraform.io/downloads.html) 1.0 or later. Some features need a newer version:
+  - 1.5: `import` blocks
+  - 1.7: `removed` blocks, to stop managing a resource without deleting it
+  - 1.8: `moved` blocks from `axual_application_access_grant_approval` or `axual_application_access_grant_rejection` to `axual_application_access_grant_decision`
+  - 1.11: `secret_configs_wo` on `axual_application_deployment`
+  - 1.12: `import` blocks with `identity`
+  - 1.14: `terraform query`, to find and export existing resources
 - Access to an Axual Platform instance (local deployment or Axual Cloud)
 
 ## Using the Provider

@@ -15,6 +15,12 @@ password: "YOUR_PASSWORD"
 # Ververica cluster test values
 ververicaUrl: "YOUR_VERVERICA_URL"
 ververicaApiToken: "YOUR_VERVERICA_API_TOKEN"
+# The Ververica namespace the test Flink Cluster is registered in. Defaults to
+# defaultworkspace / default / default-target when left empty.
+ververicaWorkspace: ""
+ververicaNamespace: ""
+ververicaDeploymentTarget: ""
+
 # The uid of a Kafka cluster of the instance above. The Flink Cluster and the KSML runtime tests
 # register their Flink Clusters and KSML runtimes on it.
 clusterId: "YOUR_CLUSTER_ID"
@@ -78,6 +84,15 @@ connectClusterMtlsId: "YOUR_CONNECT_CLUSTER_MTLS_ID"
 connectClusterMtlsName: "YOUR_CONNECT_CLUSTER_MTLS_NAME"
 connectClusterSaslId: "YOUR_CONNECT_CLUSTER_SASL_ID"
 connectClusterSaslName: "YOUR_CONNECT_CLUSTER_SASL_NAME"
+# Optional: the version of the http-sink plugin (io.axual.connect.plugins.http.HttpSinkConnector) that the
+# Connector deployments name as target_version. Both Connect clusters above need it. Missing means 1.0.0.
+# connectPluginVersion: "1.0.0"
+# Optional: the endpoint of the http-sink Connector deployments. The plugin refuses a configuration when the
+# Connect workers cannot reach it. The test topics stay empty, so nothing is sent to it. Missing means
+# http://http-sink-target.kafka.svc.cluster.local:8080/, a service of a local platform. On a cloud platform
+# without that service, use a URL that the workers of every Connect cluster can reach, such as the Connect
+# URL of the instance. http://localhost:8083/ is not enough: the Axual Connect workers refuse it.
+# connectHttpSinkEndpoint: "http://http-sink-target.kafka.svc.cluster.local:8080/"
 
 # What TestConnectClusterResource registers with axual_connect_cluster, on the Instance-Cluster above: the
 # Kafka Connect REST URL and the Vault where connector secrets go, as Platform Manager reaches them, and
@@ -91,6 +106,22 @@ connectClusterVaultPath: "YOUR_CONNECT_CLUSTER_VAULT_PATH"
 connectClusterVaultRoleId: "YOUR_CONNECT_CLUSTER_VAULT_ROLE_ID"
 connectClusterVaultSecretId: "YOUR_CONNECT_CLUSTER_VAULT_SECRET_ID"
 # connectClusterVaultApprolePath: "approle"
+# The BASIC_AUTH login of the Kafka Connect REST API at connectClusterRegisterUrl. Leave both empty for a
+# REST API without a login: the clusters are then registered with NO_AUTH. Set both or neither.
+connectClusterApiUsername: ""
+connectClusterApiPassword: ""
+
+# What TestConnectClusterWithSaslConnector registers: the same as above, for Connect workers that log in to
+# Kafka with SASL_SCRAM. It runs a KC+SASL connector on them. It skips while any of these but the optional
+# login and AppRole path is still a YOUR_ placeholder. connectClusterSaslVaultApprolePath is "approle" when missing.
+connectClusterSaslRegisterUrl: "YOUR_CONNECT_CLUSTER_SASL_REGISTER_URL"
+connectClusterSaslVaultUrl: "YOUR_CONNECT_CLUSTER_SASL_VAULT_URL"
+connectClusterSaslVaultPath: "YOUR_CONNECT_CLUSTER_SASL_VAULT_PATH"
+connectClusterSaslVaultRoleId: "YOUR_CONNECT_CLUSTER_SASL_VAULT_ROLE_ID"
+connectClusterSaslVaultSecretId: "YOUR_CONNECT_CLUSTER_SASL_VAULT_SECRET_ID"
+# connectClusterSaslVaultApprolePath: "approle"
+connectClusterSaslApiUsername: ""
+connectClusterSaslApiPassword: ""
 
 # A Kafka cluster that the Cluster, Instance and Instance-Cluster tests (ClusterResource,
 # ClusterDataSource, InstanceResource, InstanceClusterResource and TestListClustersAndInstances in

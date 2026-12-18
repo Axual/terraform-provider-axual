@@ -102,6 +102,21 @@ func TestConnectClusterResource(t *testing.T) {
 	SkipWithoutConnectClusterRegistration(t, config)
 	provider := GetConnectRegisterProvider()
 
+	// With a REST login in test_config.yaml every fixture registers with it (local.connect_api), and
+	// a REST API with a login turns NO_AUTH away, so the switch to and from BASIC_AUTH is skipped.
+	login := HasConnectApiLogin(config)
+	skipWithLogin := func() (bool, error) { return login, nil }
+	connectApiCheck := resource.ComposeTestCheckFunc(
+		resource.TestCheckResourceAttr(kc, "connect_api.authentication", "NO_AUTH"),
+		resource.TestCheckNoResourceAttr(kc, "connect_api.username"),
+	)
+	if login {
+		connectApiCheck = resource.ComposeTestCheckFunc(
+			resource.TestCheckResourceAttr(kc, "connect_api.authentication", "BASIC_AUTH"),
+			resource.TestCheckResourceAttr(kc, "connect_api.username", config.ConnectClusterApiUsername),
+		)
+	}
+
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: GetProviderConfig(t).ProtoV6ProviderFactories,
 		ExternalProviders:        GetProviderConfig(t).ExternalProviders,
@@ -130,7 +145,7 @@ func TestConnectClusterResource(t *testing.T) {
 					resource.TestCheckResourceAttr(kc, "auth_method", "MTLS"),
 					resource.TestCheckResourceAttr(kc, "connect_url", config.ConnectClusterRegisterUrl),
 					resource.TestCheckResourceAttr(kc, "authorized_group_ids.#", "1"),
-					resource.TestCheckResourceAttr(kc, "connect_api.authentication", "NO_AUTH"),
+					connectApiCheck,
 					resource.TestCheckResourceAttr(kc, "vault.url", config.ConnectClusterVaultUrl),
 					resource.TestCheckResourceAttr(kc, "vault.path", config.ConnectClusterVaultPath),
 					resource.TestCheckResourceAttr(kc, "vault.approle_path", config.ConnectClusterVaultApprole),
@@ -164,7 +179,8 @@ func TestConnectClusterResource(t *testing.T) {
 			},
 			{
 				// The test worker has no REST login, so it accepts any user name and password.
-				Config: provider + GetFile("axual_connect_cluster_basic_auth.tf"),
+				SkipFunc: skipWithLogin,
+				Config:   provider + GetFile("axual_connect_cluster_basic_auth.tf"),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(kc, plancheck.ResourceActionUpdate)},
 				},
@@ -175,7 +191,8 @@ func TestConnectClusterResource(t *testing.T) {
 			},
 			{
 				// Without connect_api the default NO_AUTH applies again, and Platform Manager clears the user name.
-				Config: provider + GetFile("axual_connect_cluster_cleared.tf"),
+				SkipFunc: skipWithLogin,
+				Config:   provider + GetFile("axual_connect_cluster_cleared.tf"),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(kc, plancheck.ResourceActionUpdate)},
 				},
@@ -314,4 +331,63 @@ func TestConnectClusterWithConnector(t *testing.T) {
 			},
 		},
 	})
+}
+
+// TestConnectClusterWithSaslConnector is TestConnectClusterWithConnector for SASL_SCRAM: it registers a
+// SASL_SCRAM Kafka Connect cluster on the Connect workers at connectClusterSaslRegisterUrl, which log in to
+// Kafka with SASL_SCRAM, and runs a KC+SASL connector on it.
+func TestConnectClusterWithSaslConnector(t *testing.T) {
+	config, err := LoadProviderConfig()
+	if err != nil {
+		t.Fatalf("Error loading provider config: %v", err)
+	}
+	SkipWithoutConnectClusterSaslRegistration(t, config)
+	provider := GetConnectRegisterSaslProvider()
+	run := "axual_connect_cluster.run"
+	state := "axual_application_deployment_state.kc_sasl"
+	authentication, username := "NO_AUTH", ""
+	if HasConnectSaslApiLogin(config) {
+		authentication, username = "BASIC_AUTH", config.ConnectClusterSaslApiUsername
+	}
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: GetProviderConfig(t).ProtoV6ProviderFactories,
+		ExternalProviders:        GetProviderConfig(t).ExternalProviders,
+		CheckDestroy:             checkRemoved,
+
+		Steps: []resource.TestStep{
+			{
+				// The plugins must be read before a deployment can name its target_version.
+				Config: provider + GetFile("kc_run_sasl_cluster.tf"),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(run, "auth_method", "SASL_SCRAM"),
+					resource.TestCheckResourceAttr(run, "connect_url", config.ConnectClusterSaslRegisterUrl),
+					resource.TestCheckResourceAttr(run, "connect_api.authentication", authentication),
+					checkUsername(run, username),
+					resource.TestCheckResourceAttr(run, "vault.path", config.ConnectClusterSaslVaultPath),
+					checkPluginsReadOf(run),
+				),
+			},
+			{
+				Config: provider + GetFile("kc_run_sasl_cluster.tf", "kc_run_sasl_connector.tf"),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttrPair("axual_application_deployment.kc_sasl", "target_id", run, "id"),
+					resource.TestCheckResourceAttrSet("axual_application_credential.kc_sasl", "id"),
+					resource.TestCheckResourceAttr(state, "current_state", "Running"),
+				),
+			},
+			{
+				Config:      provider + GetFile("kc_run_sasl_cluster_no_groups.tf", "kc_run_sasl_connector.tf"),
+				ExpectError: regexp.MustCompile(`Not allowed to remove authorized Group\(s\) for which connectors\s+are\s+running`),
+			},
+		},
+	})
+}
+
+// checkUsername checks connect_api.username, or that there is none when username is empty.
+func checkUsername(name, username string) resource.TestCheckFunc {
+	if username == "" {
+		return resource.TestCheckNoResourceAttr(name, "connect_api.username")
+	}
+	return resource.TestCheckResourceAttr(name, "connect_api.username", username)
 }

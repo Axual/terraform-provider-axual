@@ -11,6 +11,7 @@ resource "axual_connect_cluster" "kc" {
   name                 = "tf-test-kc-one"
   description          = "Registered by the Terraform tests"
   connect_url          = local.connect_url
+  connect_api          = local.connect_api
   auth_method          = "MTLS"
   owner_group_id       = data.axual_group.test_group.id
   authorized_group_ids = [data.axual_group.test_group.id]

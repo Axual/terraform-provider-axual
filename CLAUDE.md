@@ -14,7 +14,7 @@ This is the Terraform Provider for Axual Platform, allowing users to manage Axua
 - `go build -o $GOPATH/bin/` - Alternative build command
 
 ### Testing
-- `go test -p 1 -count 1 ./internal/tests/...` - Run all acceptance tests (requires TF_ACC=1 environment variable)
+- `go test -p 1 -count 1 -timeout 3h ./internal/tests/...` - Run all acceptance tests (requires TF_ACC=1 environment variable). Without `-timeout`, Go stops each package after 10 minutes
 - `go test -p 1 -count 1 ./internal/tests/UserResource/user_resource_test.go` - Run a specific test file
 - Tests require environment variables: `TF_ACC=1`, `TF_ACC_TERRAFORM_PATH=/opt/homebrew/bin/terraform`, `TF_LOG=INFO`
 - Use `-p 1` to disable parallelization (prevents resource conflicts)

@@ -77,6 +77,13 @@ type ProviderConfig struct {
 	ConnectClusterMtlsName   string `yaml:"connectClusterMtlsName"`
 	ConnectClusterSaslId     string `yaml:"connectClusterSaslId"`
 	ConnectClusterSaslName   string `yaml:"connectClusterSaslName"`
+	// ConnectPluginVersion is the version of the HttpSinkConnector plugin the Connector deployments
+	// name as target_version. Missing means 1.0.0.
+	ConnectPluginVersion string `yaml:"connectPluginVersion"`
+	// ConnectHttpSinkEndpoint is the endpoint of the HttpSinkConnector deployments, local.http_sink_endpoint
+	// in every fixture. The plugin refuses a configuration when the Connect workers cannot reach it.
+	// Missing means the http-sink-target service of a local platform.
+	ConnectHttpSinkEndpoint string `yaml:"connectHttpSinkEndpoint"`
 	// What TestConnectClusterResource registers with axual_connect_cluster, on connectClusterInstanceId and
 	// connectClusterClusterId: a Kafka Connect REST URL and a Vault AppRole that Platform Manager can reach.
 	ConnectClusterRegisterUrl  string `yaml:"connectClusterRegisterUrl"`
@@ -85,6 +92,20 @@ type ProviderConfig struct {
 	ConnectClusterVaultRoleId  string `yaml:"connectClusterVaultRoleId"`
 	ConnectClusterVaultSecret  string `yaml:"connectClusterVaultSecretId"`
 	ConnectClusterVaultApprole string `yaml:"connectClusterVaultApprolePath"`
+	// The BASIC_AUTH login of the Kafka Connect REST API at ConnectClusterRegisterUrl. Both empty means
+	// the REST API has no login, and the clusters are registered with NO_AUTH.
+	ConnectClusterApiUsername string `yaml:"connectClusterApiUsername"`
+	ConnectClusterApiPassword string `yaml:"connectClusterApiPassword"`
+	// What TestConnectClusterWithSaslConnector registers: the same as above, for Connect workers that log
+	// in to Kafka with SASL_SCRAM. The test skips while any required one is missing.
+	ConnectClusterSaslRegisterUrl  string `yaml:"connectClusterSaslRegisterUrl"`
+	ConnectClusterSaslVaultUrl     string `yaml:"connectClusterSaslVaultUrl"`
+	ConnectClusterSaslVaultPath    string `yaml:"connectClusterSaslVaultPath"`
+	ConnectClusterSaslVaultRoleId  string `yaml:"connectClusterSaslVaultRoleId"`
+	ConnectClusterSaslVaultSecret  string `yaml:"connectClusterSaslVaultSecretId"`
+	ConnectClusterSaslVaultApprole string `yaml:"connectClusterSaslVaultApprolePath"`
+	ConnectClusterSaslApiUsername  string `yaml:"connectClusterSaslApiUsername"`
+	ConnectClusterSaslApiPassword  string `yaml:"connectClusterSaslApiPassword"`
 	// The Kafka cluster and schema registry the Cluster and Instance tests use (see DEVELOPERS.md).
 	KafkaBootstrapServers      string `yaml:"kafkaBootstrapServers"`
 	KafkaClientCertificateFile string `yaml:"kafkaClientCertificateFile"`
@@ -115,6 +136,15 @@ func LoadProviderConfig() (ProviderConfig, error) {
 	}
 	if config.ConnectClusterVaultApprole == "" {
 		config.ConnectClusterVaultApprole = "approle"
+	}
+	if config.ConnectClusterSaslVaultApprole == "" {
+		config.ConnectClusterSaslVaultApprole = "approle"
+	}
+	if config.ConnectPluginVersion == "" {
+		config.ConnectPluginVersion = "1.0.0"
+	}
+	if config.ConnectHttpSinkEndpoint == "" {
+		config.ConnectHttpSinkEndpoint = "http://http-sink-target.kafka.svc.cluster.local:8080/"
 	}
 	if config.VervericaWorkspace == "" {
 		config.VervericaWorkspace = "defaultworkspace"
@@ -506,6 +536,9 @@ func GetProvider() string {
 	data "axual_user" "test_user" {
 	  email = "` + config.UserEmail + `"
 	}
+	locals {
+	  http_sink_endpoint = ` + hclString(config.ConnectHttpSinkEndpoint) + `
+	}
 	`
 
 	// If the version is not "local", include the required_providers block with the version from the configuration file
@@ -586,8 +619,53 @@ func GetConnectProvider() string {
 	  connect_cluster_mtls_name = "` + config.ConnectClusterMtlsName + `"
 	  connect_cluster_sasl_id = "` + config.ConnectClusterSaslId + `"
 	  connect_cluster_sasl_name = "` + config.ConnectClusterSaslName + `"
+	  connect_plugin_version = "` + config.ConnectPluginVersion + `"
 	}
 	`
+}
+
+// configValue is a test_config.yaml value and its key, for the message of a skipped test.
+type configValue struct{ key, value string }
+
+// connectRegistration is what a test needs to register a Kafka Connect cluster with axual_connect_cluster:
+// the Kafka Connect REST URL and its login, and the Vault AppRole that Platform Manager writes the
+// connector secrets with.
+type connectRegistration struct {
+	url, vaultUrl, vaultPath, vaultRoleId, vaultSecretId, apiUsername, apiPassword configValue
+	vaultApprolePath                                                               string
+}
+
+// mtlsRegistration is what TestConnectClusterResource and TestConnectClusterWithConnector register.
+func mtlsRegistration(config ProviderConfig) connectRegistration {
+	return connectRegistration{
+		url:              configValue{"connectClusterRegisterUrl", config.ConnectClusterRegisterUrl},
+		vaultUrl:         configValue{"connectClusterVaultUrl", config.ConnectClusterVaultUrl},
+		vaultPath:        configValue{"connectClusterVaultPath", config.ConnectClusterVaultPath},
+		vaultRoleId:      configValue{"connectClusterVaultRoleId", config.ConnectClusterVaultRoleId},
+		vaultSecretId:    configValue{"connectClusterVaultSecretId", config.ConnectClusterVaultSecret},
+		apiUsername:      configValue{"connectClusterApiUsername", config.ConnectClusterApiUsername},
+		apiPassword:      configValue{"connectClusterApiPassword", config.ConnectClusterApiPassword},
+		vaultApprolePath: config.ConnectClusterVaultApprole,
+	}
+}
+
+// saslRegistration is what TestConnectClusterWithSaslConnector registers.
+func saslRegistration(config ProviderConfig) connectRegistration {
+	return connectRegistration{
+		url:              configValue{"connectClusterSaslRegisterUrl", config.ConnectClusterSaslRegisterUrl},
+		vaultUrl:         configValue{"connectClusterSaslVaultUrl", config.ConnectClusterSaslVaultUrl},
+		vaultPath:        configValue{"connectClusterSaslVaultPath", config.ConnectClusterSaslVaultPath},
+		vaultRoleId:      configValue{"connectClusterSaslVaultRoleId", config.ConnectClusterSaslVaultRoleId},
+		vaultSecretId:    configValue{"connectClusterSaslVaultSecretId", config.ConnectClusterSaslVaultSecret},
+		apiUsername:      configValue{"connectClusterSaslApiUsername", config.ConnectClusterSaslApiUsername},
+		apiPassword:      configValue{"connectClusterSaslApiPassword", config.ConnectClusterSaslApiPassword},
+		vaultApprolePath: config.ConnectClusterSaslVaultApprole,
+	}
+}
+
+// hasLogin reports whether the registration has a BASIC_AUTH login for the Kafka Connect REST API.
+func (r connectRegistration) hasLogin() bool {
+	return !missing(r.apiUsername.value) && !missing(r.apiPassword.value)
 }
 
 // SkipWithoutConnectClusterRegistration skips a test that registers a Kafka Connect cluster unless
@@ -595,41 +673,99 @@ func GetConnectProvider() string {
 // always skips: there are no Kafka Connect clusters.
 func SkipWithoutConnectClusterRegistration(t *testing.T, config ProviderConfig) {
 	t.Helper()
+	skipWithoutRegistration(t, config, mtlsRegistration(config))
+}
+
+// SkipWithoutConnectClusterSaslRegistration is SkipWithoutConnectClusterRegistration for the
+// connectClusterSasl... values of TestConnectClusterWithSaslConnector.
+func SkipWithoutConnectClusterSaslRegistration(t *testing.T, config ProviderConfig) {
+	t.Helper()
+	skipWithoutRegistration(t, config, saslRegistration(config))
+}
+
+func skipWithoutRegistration(t *testing.T, config ProviderConfig, registration connectRegistration) {
+	t.Helper()
 	skipBefore(t, config, 16, 0, "Kafka Connect clusters")
-	for _, field := range []struct{ key, value string }{
+	for _, field := range []configValue{
 		{"connectClusterInstanceId", config.ConnectClusterInstanceId},
 		{"connectClusterClusterId", config.ConnectClusterClusterId},
-		{"connectClusterRegisterUrl", config.ConnectClusterRegisterUrl},
-		{"connectClusterVaultUrl", config.ConnectClusterVaultUrl},
-		{"connectClusterVaultPath", config.ConnectClusterVaultPath},
-		{"connectClusterVaultRoleId", config.ConnectClusterVaultRoleId},
-		{"connectClusterVaultSecretId", config.ConnectClusterVaultSecret},
+		registration.url,
+		registration.vaultUrl,
+		registration.vaultPath,
+		registration.vaultRoleId,
+		registration.vaultSecretId,
 	} {
 		if missing(field.value) {
 			SkipForMissingConfig(t, config, "%s is not set in test_config.yaml, so no Kafka Connect cluster can be registered", field.key)
 		}
 	}
+	// One half of the REST login must not fall back to NO_AUTH, which a REST API with a login turns away.
+	if missing(registration.apiUsername.value) != missing(registration.apiPassword.value) {
+		SkipForMissingConfig(t, config, "set both %s and %s in test_config.yaml, or neither",
+			registration.apiUsername.key, registration.apiPassword.key)
+	}
+}
+
+// HasConnectApiLogin reports whether test_config.yaml has a BASIC_AUTH login for the Kafka Connect REST
+// API at connectClusterRegisterUrl. The registered clusters then use it, and NO_AUTH cannot be tested.
+func HasConnectApiLogin(config ProviderConfig) bool {
+	return mtlsRegistration(config).hasLogin()
+}
+
+// HasConnectSaslApiLogin is HasConnectApiLogin for connectClusterSaslRegisterUrl.
+func HasConnectSaslApiLogin(config ProviderConfig) bool {
+	return saslRegistration(config).hasLogin()
+}
+
+// hclString quotes a value as an HCL string, so a password with quotes, backslashes or ${ stays literal.
+func hclString(value string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`, "\t", `\t`, "${", "$${", "%{", "%%{").Replace(value) + `"`
 }
 
 // GetConnectRegisterProvider returns GetProvider() plus the locals of the axual_connect_cluster fixtures.
-// Only the tests that register a Kafka Connect cluster call it, so the AppRole secret id is not written
-// into the HCL of other suites.
+// Only the tests that register a Kafka Connect cluster call it, so the AppRole secret id and the Connect
+// REST password are not written into the HCL of other suites. local.connect_api is null without a REST
+// login, which registers the cluster with the default NO_AUTH.
 func GetConnectRegisterProvider() string {
 	config, err := LoadProviderConfig()
 	if err != nil {
 		log.Panicf("Error loading provider configuration: %s", err)
+	}
+	return connectRegisterProvider(config, mtlsRegistration(config))
+}
+
+// GetConnectRegisterSaslProvider is GetConnectRegisterProvider with the connectClusterSasl... values, under
+// the same local names, so the fixtures read them the same way.
+func GetConnectRegisterSaslProvider() string {
+	config, err := LoadProviderConfig()
+	if err != nil {
+		log.Panicf("Error loading provider configuration: %s", err)
+	}
+	return connectRegisterProvider(config, saslRegistration(config))
+}
+
+func connectRegisterProvider(config ProviderConfig, registration connectRegistration) string {
+	connectApi := "null"
+	if registration.hasLogin() {
+		connectApi = `{
+	    authentication = "BASIC_AUTH"
+	    username       = ` + hclString(registration.apiUsername.value) + `
+	    password       = ` + hclString(registration.apiPassword.value) + `
+	  }`
 	}
 
 	return GetProvider() + `
 	locals {
 	  connect_cluster_instance_id = "` + config.ConnectClusterInstanceId + `"
 	  connect_cluster_cluster_id  = "` + config.ConnectClusterClusterId + `"
-	  connect_url                 = "` + config.ConnectClusterRegisterUrl + `"
-	  vault_url                   = "` + config.ConnectClusterVaultUrl + `"
-	  vault_path                  = "` + config.ConnectClusterVaultPath + `"
-	  vault_approle_path          = "` + config.ConnectClusterVaultApprole + `"
-	  vault_role_id               = "` + config.ConnectClusterVaultRoleId + `"
-	  vault_secret_id             = "` + config.ConnectClusterVaultSecret + `"
+	  connect_url                 = "` + registration.url.value + `"
+	  vault_url                   = "` + registration.vaultUrl.value + `"
+	  vault_path                  = "` + registration.vaultPath.value + `"
+	  vault_approle_path          = "` + registration.vaultApprolePath + `"
+	  vault_role_id               = "` + registration.vaultRoleId.value + `"
+	  vault_secret_id             = "` + registration.vaultSecretId.value + `"
+	  connect_api                 = ` + connectApi + `
+	  connect_plugin_version      = "` + config.ConnectPluginVersion + `"
 	}
 	`
 }

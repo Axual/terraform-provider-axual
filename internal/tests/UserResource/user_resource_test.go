@@ -57,6 +57,8 @@ func rolesHCL(roles []webclient.UserRole) string {
 }
 
 // userConfig imports the test user by email address and sets roles, the roles attribute as HCL.
+// prevent_destroy keeps the user when a step fails: the test then ends with the destroy that cleans up
+// after it, and that destroy would delete the user from Platform Manager.
 func userConfig(user testUser, roles string) string {
 	return GetProvider() + fmt.Sprintf(`
 import {
@@ -68,6 +70,10 @@ resource "axual_user" "test_user" {
   email_address = "%[1]s"
   %[2]s
   %[3]s
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 `, user.email, user.fields, roles)
 }

@@ -48,7 +48,7 @@ resource "axual_application_deployment" "ac_tls" {
   autostart   = false
   configs = {
     "topics"          = "tf-ds-ac-tls-topic",
-    "endpoint"        = "http://http-sink-target.kafka.svc.cluster.local:8080/",
+    "endpoint"        = local.http_sink_endpoint,
     "key.converter"   = "org.apache.kafka.connect.storage.StringConverter",
     "value.converter" = "org.apache.kafka.connect.storage.StringConverter",
     "tasks.max"       = "1",
