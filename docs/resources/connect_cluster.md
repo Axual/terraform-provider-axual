@@ -43,7 +43,7 @@ Platform Manager never returns the Vault `role_id` and `secret_id` and the Conne
 
 ### Optional
 
-- `authorized_group_ids` (Set of String) The ids of the Groups that may deploy connectors to this Kafka Connect cluster. Leave it out to keep the Groups the cluster has; `authorized_group_ids = []` removes all of them. Platform Manager does not remove a Group while a connector of that Group is running.
+- `authorized_group_ids` (Set of String) The ids of the Groups that may deploy connectors to this Kafka Connect cluster. Leave it out to keep the Groups the cluster has; `authorized_group_ids = []` removes all of them. Platform Manager does not remove a Group while a connector of that Group is running on this cluster (before Platform Manager 17.0.0, on any cluster).
 - `connect_api` (Attributes) How Platform Manager logs in to the Kafka Connect REST API. Leave it out for a REST API without a login. (see [below for nested schema](#nestedatt--connect_api))
 - `description` (String) A short description of the Kafka Connect cluster. At most 255 characters.
 - `log_viewer_url` (String) The address of the provisioner that serves the logs of this cluster. Platform Manager checks it before it saves.

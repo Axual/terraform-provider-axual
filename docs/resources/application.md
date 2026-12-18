@@ -120,6 +120,34 @@ replaced by itself).
 For a production application whose grants must not be revoked, create a new application with the new
 `short_name` instead. Get its grants approved, move the clients to it, and then delete the old application.
 
+## Changing `owners`
+
+From Platform Manager 17.0.0, a new `owners` is refused while a deployment of the application, in any environment and
+state, has a `target_id` on a Kafka Connect cluster, KSML runtime or Flink cluster that does not authorize the new Group
+(`authorized_group_ids` of `axual_connect_cluster`, `authorized_groups` of `axual_ksml_runtime` and
+`axual_flink_cluster`). The error names those environments and runtimes. A Connector on Axual Connect, without
+`target_id`, does not count.
+
+To authorize the new Group and change `owners` in one apply, add `depends_on` to the application, so Terraform changes
+the runtime first. Without it, Terraform may change the application first, and the apply fails.
+
+```hcl
+resource "axual_ksml_runtime" "shared" {
+  # ...
+  authorized_groups = [axual_group.team-awesome.id, axual_group.team-new.id]
+}
+
+resource "axual_application" "dev_dashboard" {
+  # ...
+  owners     = axual_group.team-new.id
+  depends_on = [axual_ksml_runtime.shared]
+}
+```
+
+Remove the old Group from the runtime in a later apply. Platform Manager does not remove a Group while a running
+deployment of one of its applications is on the runtime, and with `depends_on` the runtime changes while the application
+still belongs to the old Group.
+
 ## Import
 
 Import is supported by ID, or by name (`name:`):
