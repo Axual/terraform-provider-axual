@@ -5,6 +5,7 @@ The Terraform Provider for Axual Platform allows you to manage Axual resources t
 ## Requirements
 
 - [Terraform](https://www.terraform.io/downloads.html) >= 1.0
+  - Some features need a newer Terraform version. The resource docs list it, for example: `import` blocks 1.5, `moved` blocks between resource types 1.8, write-only attributes 1.11, resource identity 1.12, `terraform query` 1.14.
 - Access to an Axual Platform instance (local deployment or Axual Cloud)
 
 ## Using the Provider

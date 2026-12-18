@@ -4,7 +4,8 @@ This guide is for developers who want to contribute to the Terraform Provider fo
 
 ## Prerequisites
 
-- [Terraform](https://www.terraform.io/downloads.html) >= 1.0
+- [Terraform](https://www.terraform.io/downloads.html) >= 1.0 to build and use the provider
+  - The full acceptance test suite needs Terraform 1.14 or newer. Some tests use newer Terraform features (`removed` blocks, `moved` blocks between resource types, write-only attributes, `terraform query`). With an older version some of them are skipped and some fail.
   - Recommended: `brew install terraform`
 - [Go](https://golang.org/dl/): the version on the `go` line of `go.mod`. Go 1.21 or newer downloads it by itself, unless `GOTOOLCHAIN=local` is set
   - Recommended: `brew install go`
@@ -356,7 +357,7 @@ Execute the [`.run/Run all the tests.run.xml`](.run/Run%20all%20the%20tests.run.
 **Environment Variables:**
 - `TF_ACC=1` - Built-in safety variable to prevent accidentally running tests on a live environment
 - `TF_ACC_TERRAFORM_PATH` - Path to Terraform binary (e.g., `/opt/homebrew/bin/terraform`)
-  - `TestListResources` (`terraform query`) needs Terraform 1.14 or newer. With an older binary it is skipped.
+  - Use Terraform 1.14 or newer, see [Prerequisites](#prerequisites).
 - `TF_LOG=INFO` - Optional but highly recommended for debugging
 
 **Go Tool Arguments:**
