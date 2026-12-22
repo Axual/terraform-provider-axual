@@ -192,8 +192,7 @@ func (r *connectClusterResource) Schema(_ context.Context, _ resource.SchemaRequ
 			},
 			"authorized_group_ids": schema.SetAttribute{
 				MarkdownDescription: "The ids of the Groups that may deploy connectors to this Kafka Connect cluster. Leave it out to keep the Groups the cluster has; " +
-					"`authorized_group_ids = []` removes all of them. Platform Manager does not remove a Group while a connector of that Group is running on this cluster " +
-					"(before Platform Manager 17.0.0, on any cluster).",
+					"`authorized_group_ids = []` removes all of them. Platform Manager does not remove a Group while a connector of that Group is running.",
 				ElementType:   types.StringType,
 				Optional:      true,
 				Computed:      true,
