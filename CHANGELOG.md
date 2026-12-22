@@ -2,7 +2,9 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [3.4.0](https://github.com/Axual/terraform-provider-axual/releases/tag/v3.4.0) - 2026-12-22
+Upgrade the provider before you upgrade Platform Manager to 17.0.0: with an older provider, a Connector with a PASSWORD field in `configs` fails the apply on 17.0.0 (see "Fixed"). On Platform Manager 16.x, a configuration with an `axual_flink_cluster` now stops at the plan instead of failing at the apply; the `axual_flink_cluster` page says how to get unblocked.
+
 ### Added
 * Link attributes that set the order of resources, so `depends_on` is no longer needed: `topic_config`, `application_principal` and `application_credential` on `axual_application_access_grant`, `topic_config` on `axual_application_access_grant_decision`, `application_deployment` on `axual_application_principal` and `axual_application_credential`, and `access_grants` on `axual_application_deployment` and `axual_application_deployment_state`. They are optional and not sent to Platform Manager. The provider checks that a link is of the same application, topic and environment: the plan for the links of grants, decisions, principals and credentials (the apply, when a value is known only then), and the apply for `access_grants`, where each grant must also be Approved before a start. Configurations with `depends_on` keep working; moving to links shows an in-place update that changes nothing (AXPD-12797)
 * Errors of Platform Manager that mean "wrong order" (for example "Please provide authentication information for the application before requesting access" or "Cannot delete the last principal with active grants") now name the link attribute that fixes the order
@@ -28,6 +30,7 @@ All notable changes to this project will be documented in this file.
 * `axual_schema_version`: a PROTOBUF body read from a `.proto` file that ends with a newline no longer shows a change in every plan (and no longer fails the apply with "API does not allow update of schema version"). Platform Manager drops that newline; whitespace at the start and end of a body now does not count
 * Documentation fixes found by testing every example and guide against Platform Manager master, 16.0.5 and 15.0.11
 * A member of the owner Group can change `authorized_groups` of an `axual_flink_cluster`. Before, every update sent `api_token`, which only a Platform Admin may change (AXPD-12876)
+* `axual_application_deployment_state`: when the destroy cannot reset a `Failed` connector, the warning says to restart the connector and reset it in the Self-Service UI, and no longer claims that no Platform Manager offers RESET for it. The page says that from Platform Manager 17.0.0 a STOP deletes a `Failed` connector, so `current_state` is then `Undeployed`
 * `axual_application_principal`: when the create of a principal succeeds but a later step fails (for example the activation of a Connector principal), the principal is now saved to state, and the next apply replaces it. Before, it stayed on Platform Manager without state, and the next apply failed with a "duplicate principal" error
 * A `422` answer of Platform Manager now shows its message, for example why a Kafka Connect cluster was refused. Before, the error said only `unprocessable entity` (AXPD-12854)
 * An `axual_user` update sends the roles only when they change, so a user without TENANT_ADMIN can change their own user (AXPD-12883)
