@@ -47,6 +47,7 @@ All notable changes to this project will be documented in this file.
 * The data source pages of the documentation list every attribute with its type, generated from the schema like the resource pages. Before, they were written by hand, badly formatted and missed attributes (AXPD-9556)
 
 ### Changed
+* The `axual_application` docs explain that Platform Manager 17.0.0 or later refuses a new `owners` while a deployment of the application targets a Kafka Connect cluster, KSML runtime or Flink cluster that does not authorize the new Group, and how `depends_on` authorizes the Group and changes the owner in one apply (AXPD-13174)
 * On Platform Manager 17.0.0 or later, `axual_flink_cluster`, `axual_connect_cluster`, its data source and its list resource no longer call the Flink Cluster and Kafka Connect endpoints that 17.0.0 deprecates. Configuration and state stay as they are (AXPD-12876)
 * The docs name the roles of Platform Manager 17.0.0 for `axual_flink_cluster` and `axual_connect_cluster`: only a Platform Admin registers, changes or deletes one, and members of the owner Group change only the authorized Groups (AXPD-12876)
 * The docs, guides and examples use the link attributes instead of `depends_on` for grants, decisions, principals, credentials, deployments and deployment states. The examples no longer have `depends_on` from a topic to its environment
