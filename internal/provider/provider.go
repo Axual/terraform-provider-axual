@@ -46,10 +46,12 @@ type providerData struct {
 	ApiUrl types.String `tfsdk:"apiurl"`
 	Realm  types.String `tfsdk:"realm"`
 
-	ClientID      types.String `tfsdk:"client_id"`
-	ClientSecret  types.String `tfsdk:"client_secret"`
-	OIDCToken     types.String `tfsdk:"oidc_token"`
-	OIDCTokenFile types.String `tfsdk:"oidc_token_file"`
+	AccessToken     types.String `tfsdk:"access_token"`
+	AccessTokenFile types.String `tfsdk:"access_token_file"`
+	ClientID        types.String `tfsdk:"client_id"`
+	ClientSecret    types.String `tfsdk:"client_secret"`
+	OIDCToken       types.String `tfsdk:"oidc_token"`
+	OIDCTokenFile   types.String `tfsdk:"oidc_token_file"`
 
 	Username       types.String `tfsdk:"username"`
 	Password       types.String `tfsdk:"password"`
@@ -78,6 +80,8 @@ func (p *AxualProvider) Configure(ctx context.Context, req provider.ConfigureReq
 		{"apiurl", data.ApiUrl},
 		{"authurl", data.AuthUrl},
 		{"realm", data.Realm},
+		{"access_token", data.AccessToken},
+		{"access_token_file", data.AccessTokenFile},
 		{"client_id", data.ClientID},
 		{"client_secret", data.ClientSecret},
 		{"oidc_token", data.OIDCToken},
@@ -107,16 +111,18 @@ func (p *AxualProvider) Configure(ctx context.Context, req provider.ConfigureReq
 	}
 
 	credentials, warnings, err := webclient.Resolve(webclient.ProviderConfig{
-		AuthURL:        data.AuthUrl.ValueString(),
-		ClientID:       data.ClientID.ValueString(),
-		LegacyClientID: data.LegacyClientID.ValueString(),
-		ClientSecret:   data.ClientSecret.ValueString(),
-		OIDCToken:      data.OIDCToken.ValueString(),
-		OIDCTokenFile:  data.OIDCTokenFile.ValueString(),
-		Username:       data.Username.ValueString(),
-		Password:       data.Password.ValueString(),
-		AuthMode:       data.AuthMode.ValueString(),
-		Scopes:         scopes,
+		AuthURL:         data.AuthUrl.ValueString(),
+		AccessToken:     data.AccessToken.ValueString(),
+		AccessTokenFile: data.AccessTokenFile.ValueString(),
+		ClientID:        data.ClientID.ValueString(),
+		LegacyClientID:  data.LegacyClientID.ValueString(),
+		ClientSecret:    data.ClientSecret.ValueString(),
+		OIDCToken:       data.OIDCToken.ValueString(),
+		OIDCTokenFile:   data.OIDCTokenFile.ValueString(),
+		Username:        data.Username.ValueString(),
+		Password:        data.Password.ValueString(),
+		AuthMode:        data.AuthMode.ValueString(),
+		Scopes:          scopes,
 	}, os.Getenv)
 
 	for _, warning := range warnings {
@@ -212,8 +218,21 @@ func (p *AxualProvider) Schema(ctx context.Context, req provider.SchemaRequest, 
 				Optional:            true,
 			},
 			"authurl": schema.StringAttribute{
-				MarkdownDescription: "Token URL",
-				Required:            true,
+				MarkdownDescription: "Token URL. Required unless access_token or access_token_file is supplied.",
+				Optional:            true,
+			},
+
+			"access_token": schema.StringAttribute{
+				MarkdownDescription: "Pre-issued Axual access token, sent directly as a bearer token without a token exchange. " +
+					"Can be omitted if `AXUAL_ACCESS_TOKEN` is set. The caller must renew the token before it expires.",
+				Optional:  true,
+				Sensitive: true,
+			},
+			"access_token_file": schema.StringAttribute{
+				MarkdownDescription: "Path to a file containing a pre-issued Axual access token. Read on every API request " +
+					"to pick up externally rotated tokens. Can be omitted if `AXUAL_ACCESS_TOKEN_FILE` is set. " +
+					"The provider does not renew this token.",
+				Optional: true,
 			},
 
 			"client_id": schema.StringAttribute{

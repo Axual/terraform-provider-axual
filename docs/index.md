@@ -62,6 +62,11 @@ own identity provider. See the
 [Service account authentication](guides/service-account-authentication.md) guide for that,
 and for how to move an existing configuration off a username and password.
 
+Pipelines that already obtain an Axual access token can supply `access_token_file`
+or `AXUAL_ACCESS_TOKEN_FILE` instead. This sends the token directly without calling
+`authurl`; token renewal remains the caller's responsibility. See the same guide
+for details.
+
 ~> **Username and password authentication is deprecated.** Earlier versions authenticated
 as a person using the OAuth2 password grant. That still works and emits a warning, but it
 puts a real person's password into automation and will be removed in a future release.
@@ -248,12 +253,14 @@ adds the service account to the group with `service_account_uid`.
 ### Required
 
 - `apiurl` (String) URL that will be used by the client for all resource requests
-- `authurl` (String) Token URL
 
 ### Optional
 
+- `access_token` (String, Sensitive) Pre-issued Axual access token, sent directly as a bearer token without a token exchange. Can be omitted if `AXUAL_ACCESS_TOKEN` is set. The caller must renew the token before it expires.
+- `access_token_file` (String) Path to a file containing a pre-issued Axual access token. Read on every API request to pick up externally rotated tokens. Can be omitted if `AXUAL_ACCESS_TOKEN_FILE` is set. The provider does not renew this token.
 - `audience` (String, Deprecated) Audience for OAUTH.
 - `authmode` (String, Deprecated) Authentication mode.
+- `authurl` (String) Token URL. Required unless access_token or access_token_file is supplied.
 - `client_id` (String) Client ID of the service account. Not used by federated service accounts, which Keycloak identifies from the assertion. Can be omitted if the environment variable `AXUAL_CLIENT_ID` is set.
 - `client_secret` (String, Sensitive) Client secret of the service account. Setting it selects service account authentication with a secret. Can be omitted if the environment variable `AXUAL_CLIENT_SECRET` is set. Needs Platform Manager 16.0.0 or later.
 - `clientid` (String, Deprecated) Client ID to be used for oauth.

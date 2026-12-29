@@ -62,6 +62,11 @@ own identity provider. See the
 [Service account authentication](guides/service-account-authentication.md) guide for that,
 and for how to move an existing configuration off a username and password.
 
+Pipelines that already obtain an Axual access token can supply `access_token_file`
+or `AXUAL_ACCESS_TOKEN_FILE` instead. This sends the token directly without calling
+`authurl`; token renewal remains the caller's responsibility. See the same guide
+for details.
+
 ~> **Username and password authentication is deprecated.** Earlier versions authenticated
 as a person using the OAuth2 password grant. That still works and emits a warning, but it
 puts a real person's password into automation and will be removed in a future release.

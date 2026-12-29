@@ -86,8 +86,13 @@ your own identity provider instead - set `oidc_token` or `oidc_token_file` (or
 `AXUAL_OIDC_TOKEN` / `AXUAL_OIDC_TOKEN_FILE`). See the
 [Service account authentication](docs/guides/service-account-authentication.md) guide.
 
+If your pipeline already obtains an Axual access token, pass it with `access_token` or
+`access_token_file` (or `AXUAL_ACCESS_TOKEN` / `AXUAL_ACCESS_TOKEN_FILE`). This sends the
+token directly without calling `authurl`; renewing it is the caller's responsibility.
+
 Every credential can come from the environment rather than the provider block:
-`AXUAL_CLIENT_ID`, `AXUAL_CLIENT_SECRET`, `AXUAL_OIDC_TOKEN`, `AXUAL_OIDC_TOKEN_FILE`.
+`AXUAL_CLIENT_ID`, `AXUAL_CLIENT_SECRET`, `AXUAL_OIDC_TOKEN`, `AXUAL_OIDC_TOKEN_FILE`,
+`AXUAL_ACCESS_TOKEN`, `AXUAL_ACCESS_TOKEN_FILE`.
 
 > **Deprecated:** authenticating as a person with `username` and `password` (or
 > `AXUAL_AUTH_USERNAME` / `AXUAL_AUTH_PASSWORD`) still works and emits a warning, but it

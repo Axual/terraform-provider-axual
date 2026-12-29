@@ -28,6 +28,86 @@ func TestResolve(t *testing.T) {
 		check    func(t *testing.T, c Credentials)
 	}{
 		{
+			name:     "bearer token without authurl",
+			cfg:      ProviderConfig{AccessToken: "config-token"},
+			env:      map[string]string{envAccessToken: "env-token"},
+			wantMode: ModeBearer,
+			check: func(t *testing.T, c Credentials) {
+				if c.AccessToken != "config-token" {
+					t.Fatal("configuration did not override the environment")
+				}
+			},
+		},
+		{
+			name:     "bearer token from environment",
+			env:      map[string]string{envAccessToken: "external-token"},
+			wantMode: ModeBearer,
+			check: func(t *testing.T, c Credentials) {
+				if c.AccessToken != "external-token" || c.Sources["access_token"] != envAccessToken {
+					t.Fatal("access token was not resolved from the environment")
+				}
+			},
+		},
+		{
+			name:     "bearer file from environment",
+			env:      map[string]string{envAccessTokenFile: "/run/token"},
+			wantMode: ModeBearer,
+			check: func(t *testing.T, c Credentials) {
+				if c.AccessTokenFile != "/run/token" {
+					t.Errorf("AccessTokenFile = %q", c.AccessTokenFile)
+				}
+			},
+		},
+		{
+			name:     "bearer file configuration beats environment",
+			cfg:      ProviderConfig{AccessTokenFile: "/run/config-token"},
+			env:      map[string]string{envAccessTokenFile: "/run/env-token"},
+			wantMode: ModeBearer,
+			check: func(t *testing.T, c Credentials) {
+				if c.AccessTokenFile != "/run/config-token" {
+					t.Errorf("AccessTokenFile = %q", c.AccessTokenFile)
+				}
+			},
+		},
+		{
+			name:    "bearer token and file conflict across sources",
+			cfg:     ProviderConfig{AccessTokenFile: "/run/token"},
+			env:     map[string]string{envAccessToken: "external-token"},
+			wantErr: "both set",
+		},
+		{
+			name:    "bearer conflicts with secret",
+			cfg:     ProviderConfig{AccessToken: "token", ClientSecret: "secret"},
+			wantErr: "conflicts",
+		},
+		{
+			name:    "bearer conflicts with assertion",
+			cfg:     ProviderConfig{AccessToken: "token", OIDCToken: "assertion"},
+			wantErr: "conflicts",
+		},
+		{
+			name:    "bearer conflicts with assertion file",
+			cfg:     ProviderConfig{AccessToken: "token", OIDCTokenFile: "/run/assertion"},
+			wantErr: "conflicts",
+		},
+		{
+			name:    "bearer conflicts with password credentials from environment",
+			cfg:     ProviderConfig{AccessToken: "token"},
+			env:     map[string]string{envUsername: "someone", envPassword: "password"},
+			wantErr: "conflicts",
+		},
+		{
+			name:    "token exchange still requires authurl",
+			cfg:     ProviderConfig{ClientID: "sa", ClientSecret: "secret"},
+			wantErr: "authurl is required",
+		},
+		{
+			name:     "bearer ignores client id and scopes explicitly",
+			cfg:      ProviderConfig{AccessToken: "token", ClientID: "legacy", Scopes: []string{"openid"}},
+			wantMode: ModeBearer,
+			wantWarn: []string{"Ignoring client_id and scopes"},
+		},
+		{
 			name:     "secret mode from configuration",
 			cfg:      ProviderConfig{AuthURL: authURL, ClientID: "sa-orders-a1b2c3", ClientSecret: "shh"},
 			wantMode: ModeSecret,
@@ -304,10 +384,11 @@ func TestCredentialsStringRedacts(t *testing.T) {
 		ClientSecret: "the-actual-secret",
 		Assertion:    "the-actual-assertion",
 		Password:     "the-actual-password",
+		AccessToken:  "the-actual-access-token",
 	}
 
 	got := creds.String()
-	for _, secret := range []string{"the-actual-secret", "the-actual-assertion", "the-actual-password"} {
+	for _, secret := range []string{"the-actual-secret", "the-actual-assertion", "the-actual-password", "the-actual-access-token"} {
 		if strings.Contains(got, secret) {
 			t.Errorf("String() leaked %q:\n%s", secret, got)
 		}
