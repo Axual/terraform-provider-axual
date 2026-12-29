@@ -19,11 +19,11 @@ const assertionType = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
 
 const requestTimeout = 30 * time.Second
 
-// SignIn returns an HTTP client that carries a valid access token on every request and
-// renews it as it expires.
+// SignIn returns an HTTP client that attaches access tokens on every request and
+// renews provider-managed credentials. Pre-issued tokens are renewed by the caller.
 //
-// The first token is fetched here, eagerly, so bad credentials fail while Terraform is
-// still configuring the provider rather than partway through an apply.
+// The first token is acquired or read here, so exchange and file errors fail while
+// Terraform is configuring the provider rather than partway through an apply.
 func SignIn(c Credentials) (*http.Client, error) {
 	// Clone rather than build a fresh transport: the default carries
 	// Proxy: ProxyFromEnvironment, and customers behind HTTPS_PROXY depend on it.
@@ -50,6 +50,14 @@ func SignIn(c Credentials) (*http.Client, error) {
 		return nil, err
 	}
 
+	if c.Mode == ModeBearer {
+		// NewClient wraps sources in a cache, which would hide updates to the token file.
+		return &http.Client{
+			Transport: &oauth2.Transport{Base: transport, Source: tokenSource},
+			Timeout:   requestTimeout,
+		}, nil
+	}
+
 	// NewClient copies only the Transport out of the context's client, so the timeout
 	// has to be set again on the result.
 	client := oauth2.NewClient(ctx, tokenSource)
@@ -60,6 +68,14 @@ func SignIn(c Credentials) (*http.Client, error) {
 // newTokenSource builds the token source for the resolved mode and fetches the first
 // token from it before returning.
 func newTokenSource(ctx context.Context, c Credentials) (oauth2.TokenSource, error) {
+	if c.Mode == ModeBearer {
+		source := bearerTokenSource{token: c.AccessToken, file: c.AccessTokenFile}
+		if _, err := source.Token(); err != nil {
+			return nil, err
+		}
+		return source, nil
+	}
+
 	if c.Mode == ModeROPC {
 		conf := oauth2.Config{
 			ClientID: c.ClientID,
@@ -83,6 +99,32 @@ func newTokenSource(ctx context.Context, c Credentials) (oauth2.TokenSource, err
 		return nil, err
 	}
 	return reusable, nil
+}
+
+type bearerTokenSource struct {
+	token string
+	file  string
+}
+
+func (s bearerTokenSource) Token() (*oauth2.Token, error) {
+	value := s.token
+	if s.file != "" {
+		contents, err := os.ReadFile(s.file)
+		if err != nil {
+			return nil, fmt.Errorf("reading access_token_file %q: %w", s.file, err)
+		}
+		value = string(contents)
+	}
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil, fmt.Errorf("access_token / access_token_file must contain a non-empty bearer token")
+	}
+	for _, char := range value {
+		if char <= ' ' || char >= 0x7f {
+			return nil, fmt.Errorf("access_token / access_token_file contains invalid bearer token characters")
+		}
+	}
+	return &oauth2.Token{AccessToken: value, TokenType: "Bearer"}, nil
 }
 
 // axualTokenSource exchanges a service account credential for an access token. It sits

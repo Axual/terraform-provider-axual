@@ -87,6 +87,99 @@ func formKeys(v url.Values) []string {
 	return keys
 }
 
+func TestBearerTokenSkipsExchange(t *testing.T) {
+	srv, requests := tokenServer(t, 3600)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "Bearer external-token" {
+			t.Errorf("Authorization = %q", got)
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(api.Close)
+
+	client, err := SignIn(Credentials{Mode: ModeBearer, TokenURL: srv.URL, AccessToken: "external-token"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := client.Get(api.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("status = %d, want 401", resp.StatusCode)
+	}
+	if len(requests()) != 0 {
+		t.Fatal("bearer mode must not exchange or refresh tokens, including after a 401")
+	}
+}
+
+func TestBearerFileRotationAndFailures(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "access-token")
+	write := func(value string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(" first-token\n")
+	var seen []string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Header.Get("Authorization"))
+	}))
+	t.Cleanup(api.Close)
+	client, err := SignIn(Credentials{Mode: ModeBearer, AccessTokenFile: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func() error {
+		resp, err := client.Get(api.URL)
+		if resp != nil {
+			resp.Body.Close()
+		}
+		return err
+	}
+	if err := get(); err != nil {
+		t.Fatal(err)
+	}
+	write("second-token")
+	if err := get(); err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{" \n", "secret\ninvalid", "secret\x00invalid"} {
+		write(value)
+		if err := get(); err == nil {
+			t.Fatal("invalid token file was accepted")
+		} else if strings.Contains(err.Error(), "secret") {
+			t.Fatalf("error disclosed token contents: %v", err)
+		}
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := get(); err == nil || !strings.Contains(err.Error(), "access_token_file") {
+		t.Fatalf("missing file: %v", err)
+	}
+	if !equal(seen, []string{"Bearer first-token", "Bearer second-token"}) {
+		t.Errorf("API received %v; invalid or stale tokens must never be sent", seen)
+	}
+}
+
+func TestBearerInvalidCredentialsFailBeforeRequests(t *testing.T) {
+	for _, c := range []Credentials{
+		{Mode: ModeBearer},
+		{Mode: ModeBearer, AccessToken: " \n"},
+		{Mode: ModeBearer, AccessToken: "secret\ninvalid"},
+		{Mode: ModeBearer, AccessTokenFile: filepath.Join(t.TempDir(), "missing")},
+	} {
+		if _, err := SignIn(c); err == nil {
+			t.Fatal("SignIn accepted empty, invalid or unreadable token")
+		} else if strings.Contains(err.Error(), "secret") {
+			t.Fatalf("error disclosed token contents: %v", err)
+		}
+	}
+}
+
 func TestSecretTokenRequestBody(t *testing.T) {
 	srv, requests := tokenServer(t, 3600)
 

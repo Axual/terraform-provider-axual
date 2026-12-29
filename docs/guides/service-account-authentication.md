@@ -7,6 +7,35 @@ description: |-
 
 # Service account authentication
 
+## Pre-issued access tokens
+
+When a pipeline already obtains an Axual access token, pass it directly instead of
+exchanging a service-account credential:
+
+```hcl
+provider "axual" {
+  apiurl = "https://axual.cloud/api"
+  realm  = "acme"
+  # Read from AXUAL_ACCESS_TOKEN_FILE, or set access_token_file explicitly.
+}
+```
+
+Set `AXUAL_ACCESS_TOKEN_FILE` to a file containing only the token, without the
+`Bearer ` prefix. Alternatively use sensitive `access_token` or `AXUAL_ACCESS_TOKEN`.
+These inputs are mutually exclusive and cannot be combined with client secrets,
+OIDC assertions, or username/password credentials. `authurl` is not required in
+this mode because no token endpoint is called.
+
+The file is read on every API request, so an external process can replace it as
+tokens rotate. Missing, empty or malformed token files fail explicitly. The
+provider does not renew pre-issued tokens or retry expired tokens: obtain a fresh
+token before both plan and apply, and update the file during long runs if needed.
+Never commit token files or include them in pipeline artifacts.
+
+Unlike `oidc_token_file`, this file contains an **Axual access token**, not an
+external identity-provider assertion. This mode does not require the service-account
+token exchange described below; the token must already authorize the target API.
+
 Service accounts need Platform Manager 16.0.0 or later. With an older Platform Manager, use
 `username` and `password`.
 

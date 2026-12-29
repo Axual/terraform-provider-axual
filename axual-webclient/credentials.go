@@ -9,6 +9,8 @@ import (
 type AuthMode string
 
 const (
+	// ModeBearer uses an access token issued outside the provider.
+	ModeBearer AuthMode = "bearer"
 	// ModeSecret is a service account authenticating with a client id and secret.
 	ModeSecret AuthMode = "secret"
 	// ModeFederated is a service account authenticating with an externally issued
@@ -23,12 +25,14 @@ const (
 // Environment variable names. The rule is AXUAL_ plus the attribute name, uppercased.
 // The two legacy names predate that rule and keep their AUTH_ infix; they die with ROPC.
 const (
-	envClientID      = "AXUAL_CLIENT_ID"
-	envClientSecret  = "AXUAL_CLIENT_SECRET"
-	envOIDCToken     = "AXUAL_OIDC_TOKEN"
-	envOIDCTokenFile = "AXUAL_OIDC_TOKEN_FILE"
-	envUsername      = "AXUAL_AUTH_USERNAME"
-	envPassword      = "AXUAL_AUTH_PASSWORD"
+	envAccessToken     = "AXUAL_ACCESS_TOKEN"
+	envAccessTokenFile = "AXUAL_ACCESS_TOKEN_FILE"
+	envClientID        = "AXUAL_CLIENT_ID"
+	envClientSecret    = "AXUAL_CLIENT_SECRET"
+	envOIDCToken       = "AXUAL_OIDC_TOKEN"
+	envOIDCTokenFile   = "AXUAL_OIDC_TOKEN_FILE"
+	envUsername        = "AXUAL_AUTH_USERNAME"
+	envPassword        = "AXUAL_AUTH_PASSWORD"
 )
 
 // ProviderConfig is the provider block, flattened to plain strings. An empty string
@@ -39,15 +43,17 @@ const (
 type ProviderConfig struct {
 	AuthURL string
 
-	ClientID       string // client_id
-	LegacyClientID string // clientid, deprecated
-	ClientSecret   string // client_secret
-	OIDCToken      string // oidc_token
-	OIDCTokenFile  string // oidc_token_file
-	Username       string // username, deprecated
-	Password       string // password, deprecated
-	AuthMode       string // authmode, deprecated and inert
-	Scopes         []string
+	AccessToken     string // access_token
+	AccessTokenFile string // access_token_file
+	ClientID        string // client_id
+	LegacyClientID  string // clientid, deprecated
+	ClientSecret    string // client_secret
+	OIDCToken       string // oidc_token
+	OIDCTokenFile   string // oidc_token_file
+	Username        string // username, deprecated
+	Password        string // password, deprecated
+	AuthMode        string // authmode, deprecated and inert
+	Scopes          []string
 }
 
 // Credentials is a resolved, ready-to-use set of credentials for exactly one mode.
@@ -55,8 +61,10 @@ type Credentials struct {
 	Mode     AuthMode
 	TokenURL string
 
-	ClientID     string // secret and ropc
-	ClientSecret string // secret only
+	AccessToken     string // bearer only
+	AccessTokenFile string // bearer only, re-read on every request
+	ClientID        string // secret and ropc
+	ClientSecret    string // secret only
 
 	Assertion     string // federated: the assertion itself
 	AssertionFile string // federated: a path, re-read on every token refresh
@@ -73,8 +81,8 @@ type Credentials struct {
 
 // String redacts every secret. Credentials must never reach a log any other way.
 func (c Credentials) String() string {
-	return fmt.Sprintf("Credentials{Mode:%s TokenURL:%s ClientID:%s ClientSecret:%s Assertion:%s AssertionFile:%s Username:%s Password:%s}",
-		c.Mode, c.TokenURL, c.ClientID,
+	return fmt.Sprintf("Credentials{Mode:%s TokenURL:%s AccessToken:%s AccessTokenFile:%s ClientID:%s ClientSecret:%s Assertion:%s AssertionFile:%s Username:%s Password:%s}",
+		c.Mode, c.TokenURL, redact(c.AccessToken), c.AccessTokenFile, c.ClientID,
 		redact(c.ClientSecret), redact(c.Assertion), c.AssertionFile,
 		c.Username, redact(c.Password),
 	)
@@ -130,6 +138,8 @@ func Resolve(cfg ProviderConfig, getenv func(string) string) (Credentials, []War
 	}
 
 	clientID := pick("client_id", cfg.ClientID, envClientID)
+	accessToken := pick("access_token", cfg.AccessToken, envAccessToken)
+	accessTokenFile := pick("access_token_file", cfg.AccessTokenFile, envAccessTokenFile)
 	clientSecret := pick("client_secret", cfg.ClientSecret, envClientSecret)
 	oidcToken := pick("oidc_token", cfg.OIDCToken, envOIDCToken)
 	oidcTokenFile := pick("oidc_token_file", cfg.OIDCTokenFile, envOIDCTokenFile)
@@ -151,7 +161,7 @@ func Resolve(cfg ProviderConfig, getenv func(string) string) (Credentials, []War
 		}
 	}
 
-	// The mode triggers are exactly these three. client_id is NOT one of them: it is
+	// client_id is NOT a mode trigger: it is
 	// shared vocabulary between secret mode and ROPC, and every existing configuration
 	// already sets clientid = "self-service". Treating a client id as a service account
 	// credential would silently flip those users into a mode they did not ask for.
@@ -171,6 +181,30 @@ func Resolve(cfg ProviderConfig, getenv func(string) string) (Credentials, []War
 	}
 
 	creds := Credentials{TokenURL: cfg.AuthURL, Sources: sources}
+
+	if accessToken != "" || accessTokenFile != "" {
+		if accessToken != "" && accessTokenFile != "" {
+			return Credentials{}, nil, fmt.Errorf(
+				"access_token and access_token_file are both set (%s and %s). Supply exactly one",
+				describe(sources, "access_token"), describe(sources, "access_token_file"))
+		}
+		if hasSecret || hasAssertion || username != "" || password != "" {
+			return Credentials{}, nil, fmt.Errorf(
+				"access_token / access_token_file conflicts with other authentication credentials. " +
+					"Remove client_secret, oidc_token, oidc_token_file, username and password " +
+					"from both configuration and environment when using a pre-issued access token")
+		}
+		creds.Mode = ModeBearer
+		creds.AccessToken = accessToken
+		creds.AccessTokenFile = accessTokenFile
+		if clientID != "" || len(cfg.Scopes) > 0 {
+			warnings = append(warnings, Warning{
+				Summary: "Ignoring client_id and scopes",
+				Detail:  "Pre-issued access tokens are sent directly to the API; client_id and scopes are not used.",
+			})
+		}
+		return creds, warnings, nil
+	}
 
 	switch {
 	case hasSecret:
@@ -208,7 +242,8 @@ func Resolve(cfg ProviderConfig, getenv func(string) string) (Credentials, []War
 
 		if username == "" {
 			return Credentials{}, nil, fmt.Errorf(
-				"no credentials found. Set client_id and client_secret for a service account, "+
+				"no credentials found. Set access_token / access_token_file for a pre-issued token, "+
+					"client_id and client_secret for a service account, "+
 					"or oidc_token / oidc_token_file for a federated service account. "+
 					"Username and password authentication is deprecated; if you are still using "+
 					"it, set username or %s", envUsername)
@@ -254,6 +289,10 @@ func Resolve(cfg ProviderConfig, getenv func(string) string) (Credentials, []War
 					"password authentication.",
 			})
 		}
+	}
+
+	if creds.TokenURL == "" {
+		return Credentials{}, nil, fmt.Errorf("authurl is required unless access_token or access_token_file is supplied")
 	}
 
 	return creds, warnings, nil
